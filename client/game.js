@@ -1,7 +1,7 @@
 import {Scene} from './scene.js'
 import {Minimap} from './minimap.js'
 import {bindStudio,readStrategy} from './studio.js'
-import {bindRanks} from './ranks.js'
+import {bindRanks,eraClock} from './ranks.js'
 import {FrameReader,PROTOCOL} from '../replication.js'
 import {STEP} from '../common.js'
 import {TITLES,STATS,BLUEPRINT,BUILDINGS,FLAGS,flagColor,TYPES,STOCK,LABELS} from '../common.js'
@@ -45,10 +45,14 @@ function choose(id){
   else if(players[id])scene.go({x:players[id][2],z:players[id][3]},65)
 }
 function info(message){
-  if(stats&&stats.era!==message.era)notice((message.previous?.winner?message.previous.winner+' 一统天下':'上一局限时结束')+' · 第 '+message.era+' 纪元开启')
+  if(stats&&stats.era!==message.era){
+    const previous=message.previous
+    notice((previous?.winner?previous.winner+' '+(previous.reason??'一统天下'):'上一局无人获胜')+' · 第 '+message.era+' 纪元开启')
+  }
   stats=message
   ranks.update(message,players)
-  mark(ui('status'),'第 '+message.era+' 纪元 · '+(message.leader?'统一倒计时 '+Math.ceil((message.victory-message.tick)/10)+' 秒':'全境公开'))
+  mark(ui('status'),eraClock(message))
+  ui('status').classList.toggle('ending',message.restarting||message.ends-message.tick<=60000/STEP)
   scene.campFocus=message.focus
   const values=[message.players,message.count,message.buildings,message.totals.trained,message.totals.kills]
   scoreboard.forEach((element,index)=>mark(element,values[index].toLocaleString()))
@@ -70,12 +74,12 @@ function info(message){
   mark(ui('army'),summarize(TYPES,team.troops))
   mark(ui('buildings'),summarize(BUILDINGS,team.structures))
   const queues=team.projects.map(([kind,left,queue])=>TITLES[kind]+(left?'施工':'训练')+' '+((left||queue)/10).toFixed(1)+'s')
-  mark(ui('production'),team.eliminated?'等待起兵 · 本代击杀 '+team.kills:queues.join(' · ')||'采铁 '+team.mined+' · 击杀 '+team.kills+' · 已训练 '+team.trained)
+  mark(ui('production'),team.eliminated?'本局击杀 '+team.kills:queues.join(' · ')||'采铁 '+team.mined+' · 击杀 '+team.kills+' · 已训练 '+team.trained)
   const seconds=until=>Math.max(0,Math.ceil((until-message.tick)/10))
   let state=team.life?'第 '+team.life+' 代':'尚未入场'
   if(team.eliminated){
-    if(team.waiting!=null)state+=seconds(team.waiting)?' · '+seconds(team.waiting)+' 秒后自动排队起兵':' · 候补中，等待安全的出生地'
-    else state+=' · 等待自动起兵'
+    if(team.waiting!=null)state='候补中，等待安全的出生地'
+    else state+=' · 已灭亡，下一纪元自动入场'
   }else if(team.exile)state+=' · 流亡剩余 '+seconds(team.exile)+' 秒，需在中立地建成城镇中心'
   else if(team.shield>message.tick)state+=' · 保护剩余 '+seconds(team.shield)+' 秒，出击后解除'
   mark(ui('lifeStatus'),state)
@@ -96,7 +100,7 @@ function receive(message){
     for(const player of message.list){
       player[7]=flagColor(player[5])
       players[player[0]]=player
-      ui('players').add(new Option((player[6]?'已灭 · ':'')+player[1]+' · '+player[5],player[0]))
+      ui('players').add(new Option((player[6]?'未在战 · ':'')+player[1]+' · '+player[5],player[0]))
     }
     ui('players').value=focus?.id??0
     scene.setFactions(message.list)
@@ -113,7 +117,6 @@ function receive(message){
   }else if(message.type==='focus'){
     own=message.own
     mark(ui('join'),own?'我的部队':'加入战局')
-    mark(ui('status'),'全境公开 · 模拟 '+1000/STEP+' Hz')
     ui('players').disabled=!!own&&!players[own]?.[6]
     ui('notice').hidden=true
     const changed=focus?.id!==message.id||focus?.life!==message.life

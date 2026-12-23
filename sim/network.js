@@ -17,7 +17,8 @@ export function send(socket,type,payload={}){
 export function statistics(world,socket){
   const team=socket.own&&!socket.own.eliminated?socket.own:socket.selected
   return {type:'stats',tick:world.tick,totals:world.stats,players:world.teams.filter(team=>!team.eliminated).length,
-    era:world.era.number,ends:world.era.start+rules.duration,leader:world.era.leader,
+    era:world.era.number,ends:world.era.restart??world.era.start+rules.duration,leader:world.era.leader,
+    restarting:!!world.era.restart,
     victory:world.era.leader?world.era.since+rules.hold:0,previous:world.results[0]??null,
     count:world.entities.length-world.buildings.length,buildings:world.buildings.length,
     battle:world.battle??null,
@@ -31,7 +32,8 @@ export function statistics(world,socket){
       structures:BUILDINGS.map(kind=>team.buildings.filter(item=>item.kind===kind).length),
       projects:team.buildings.filter(item=>item.left||item.queue).map(item=>[item.kind,item.left,item.queue]),
       mined:team.mined,kills:team.kills,trained:team.trained,eliminated:team.eliminated,
-      ...(team===socket.own&&{waiting:team.waiting??null,
+      waiting:team.waiting??null,
+      ...(team===socket.own&&{
         log:team.log.slice(0,4),runs:team.runs,failures:team.failures,
         lastTick:team.lastTick,kind:team.program?.kind,version:team.version,undo:team.versions.length>0,reason:team.last})}}
 }

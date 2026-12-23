@@ -185,6 +185,12 @@ export class World {
       this.reindex()
       this.refresh()
     }
+    if(this.era.restart){
+      this.shots=[]
+      this.tick++
+      if(checkVictory(this))newEra(this)
+      return
+    }
     const plans=[],pending=[]
     let view
     for(const team of this.teams){
@@ -211,6 +217,6 @@ export class World {
     if(casualties||this.revision!==revision||this.ruins.length!==ruins)this.reindex()
     if(this.dirty||this.tick%5===0)this.refresh()
     if(checkVictory(this))newEra(this)
-    else if(this.tick%50===0)nextInLine(this)
+    else if(!this.era.restart&&this.tick%50===0)nextInLine(this)
   }
 }

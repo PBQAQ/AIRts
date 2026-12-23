@@ -199,14 +199,15 @@ try{
   const back=await returning.frame()
   assert.equal(back.focus.own,own)
   assert.ok(back.roster.list.some(row=>row[0]===own))
-  assert.ok(back.stats.focus.waiting!=null||!back.stats.focus.eliminated)
+  assert.equal(back.stats.focus.waiting,null)
+  assert.equal(back.stats.focus.eliminated,true)
   await stop()
   const recovered=JSON.parse(await readFile(file,'utf8')).teams[own-1]
   assert.ok(!recovered.inactive)
   assert.ok(recovered.lastSeenAt>retired.lastSeenAt)
   assert.equal(recovered.program.code,code)
   assert.equal(recovered.history.length,retired.history.length)
-  console.log('超时退场、旁观不续期、原身份重连恢复参战通过')
+  console.log('超时退场、旁观不续期、原身份重连后等待下一纪元通过')
   console.log('WebSocket 入局、断线恢复、旁观权限、缺帧重同步、存档重启通过')
 }finally{
   await stop()

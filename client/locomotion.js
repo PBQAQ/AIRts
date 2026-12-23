@@ -1,4 +1,4 @@
-import {STEP,STATS,BLUEPRINT} from '../common.js'
+import {STEP,STATS,BLUEPRINT,MARCH_MULTIPLIER} from '../common.js'
 import {keyOf} from '../land.js'
 import {walk} from '../atlas.js'
 
@@ -46,7 +46,7 @@ export class Locomotion {
         item.x=east
         item.z=south
         if(!(item.flags&1)&&BLUEPRINT[item.kind]?.barrier)this.walls.set(keyOf(east,south),item)
-      }else if(item.toX==null||Math.hypot(east-item.toX,south-item.toZ)>Math.max(4,stats.speed*(time-previous.time)*.002)){
+      }else if(item.toX==null||Math.hypot(east-item.toX,south-item.toZ)>Math.max(4,stats.speed*(time-previous.time)*(MARCH_MULTIPLIER+1)/1000)){
         item.born=time
         item.x=east
         item.z=south

@@ -123,7 +123,7 @@ export function bindStudio(ui,send,notice){
       if(team.id!==owner)return
       canUndo=team.undo
       controls()
-      ui('current').textContent=team.kind?(team.eliminated?'待起兵':'运行中')+' · '+team.kind.toUpperCase()+' · v'+team.version:'尚未发布策略'
+      ui('current').textContent=team.kind?(team.eliminated?team.waiting!=null?'候补中':'等待下一纪元':'运行中')+' · '+team.kind.toUpperCase()+' · v'+team.version:'尚未发布策略'
     },
     feedback(message){
       busy=false

@@ -10,16 +10,15 @@ export function resetArmy(team,tick){
     exileUntil:0,shieldUntil:0,peak:0,born:tick,arrears:0})
   delete team.lastHitBy
   delete team.eliminatedBy
-  delete team.destroyedAt
   delete team.waiting
 }
 
 export function deploy(world,team){
-  const choice=randomHome(world,!team.round.entered)
+  if(team.inactive||team.round.entered||world.era.restart)return false
+  const choice=randomHome(world)
   if(!choice)return false
   const {home,mine}=choice
   if(mine)world.mines.push({id:world.mines.length+1,...mine,rich:false})
-  team.round.kills+=team.kills
   resetArmy(team,world.tick)
   Object.assign(team,{spawn:home,food:72,wood:105,stone:16,ore:8,coin:65,population:10,
     eliminated:false,shieldUntil:world.tick+rules.shield})
@@ -40,8 +39,8 @@ export function login(world,team,now=Date.now()){
   team.lastSeenAt=now
   if(!team.inactive)return
   delete team.inactive
-  team.waiting=Math.max(world.tick,(team.destroyedAt??-rules.cooldown)+rules.cooldown)
-  world.record(team,'已重新登录，等待自动起兵')
+  if(!team.round.entered)team.waiting=world.tick
+  world.record(team,team.round.entered?'本纪元已参战，等待下一纪元':'已重新登录，等待入场')
   world.revision++
 }
 
@@ -68,7 +67,6 @@ function eliminate(world,team){
   recordLife(world,team,team.exileUntil?'流亡失败':'全军覆没')
   team.eliminated=true
   team.eliminatedBy=team.lastHitBy
-  team.destroyedAt=world.tick
   team.shieldUntil=team.exileUntil=0
   for(const item of team.buildings)world.abandon(item)
   team.buildings=[]
@@ -81,8 +79,7 @@ function eliminate(world,team){
   team.last=''
   for(const key of STOCK)team[key]=0
   world.projectiles=world.projectiles.filter(shot=>shot.owner!==team.id)
-  team.waiting=world.tick+rules.cooldown
-  world.record(team,'势力灭亡，战绩已保留，冷却后自动起兵')
+  world.record(team,'势力灭亡，战绩已保留，下一纪元自动入场')
   world.revision++
   world.dirty=true
 }
@@ -133,12 +130,9 @@ export function advanceLives(world){
 }
 
 export function nextInLine(world){
-  const queue=world.teams.filter(team=>team.eliminated&&team.waiting<=world.tick)
+  const queue=world.teams.filter(team=>team.eliminated&&!team.round.entered&&!team.inactive&&team.waiting<=world.tick)
     .sort((first,last)=>first.waiting-last.waiting||first.id-last.id)
-  if(queue.length&&!deploy(world,queue[0])&&queue[0].round.entered){
-    const newcomer=queue.find(team=>!team.round.entered)
-    if(newcomer)deploy(world,newcomer)
-  }
+  if(queue.length)deploy(world,queue[0])
 }
 
 export function newEra(world){

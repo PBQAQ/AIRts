@@ -1,6 +1,7 @@
 export const STEP=100
 export const CYCLE=50
 export const LIMIT=240
+export const MARCH_MULTIPLIER=3
 export const JS_MAX_BYTES=16*1024
 export const WASM_MAX_BYTES=1024*1024
 export const GROUP_MODES=['move','hold','attack','raid','repair','capture']
@@ -50,7 +51,7 @@ export const STATS={
   worker:{hp:44,speed:6.4,cost:{coin:4},train:16,range:0,damage:0},
   guard:{hp:112,speed:6,cost:{coin:9,wood:3},train:24,range:3.8,damage:14,bonus:{archer:1.4,crossbow:1.4}},
   archer:{hp:55,speed:5.8,cost:{wood:6,coin:10},train:28,range:13,damage:11,bonus:{pike:1.9,heavy:.45,guard:.65}},
-  siege:{hp:130,speed:4,cost:{wood:15,ore:14,coin:23},train:52,range:25,damage:19,demolition:98,wage:4},
+  siege:{hp:130,speed:4,cost:{wood:15,ore:14,coin:23},train:52,range:25,damage:19,demolition:147,wage:4},
   pike:{hp:88,speed:5.8,cost:{wood:5,coin:9},train:23,range:5,damage:13,bonus:{rider:3.5}},
   rider:{hp:106,speed:11,cost:{ore:4,coin:15},train:32,range:3.8,damage:16,bonus:{archer:2,crossbow:2,siege:2.5,worker:2,pike:.6},wage:2},
   heavy:{hp:168,speed:4.7,cost:{ore:9,coin:17},train:38,range:3.9,damage:21,bonus:{guard:1.6,pike:1.4},wage:2},

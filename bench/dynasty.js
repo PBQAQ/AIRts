@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import {World} from '../sim/world.js'
-import {advanceLives,login,nextInLine,newEra} from '../sim/dynasty.js'
+import {advanceLives,deploy,login,nextInLine,newEra} from '../sim/dynasty.js'
 import {rules,standings,checkVictory} from '../sim/standings.js'
+import {eraClock} from '../client/ranks.js'
+import {statistics} from '../sim/network.js'
 import {publish} from '../sim/program.js'
 import {combat,march} from '../sim/combat.js'
 import {economy} from '../sim/economy.js'
@@ -57,14 +59,15 @@ assert.equal(first.history.length,1)
 assert.deepEqual(first.memory,{})
 publish(first,program)
 assert.equal(first.version,2)
-assert.equal(first.waiting,world.tick+rules.cooldown)
+assert.equal(first.waiting,undefined)
+assert.equal(deploy(world,first),false)
 const legacy=structuredClone(world.serialize())
 const former=legacy.teams[0]
-former.auto=false
-delete former.waiting
+former.auto=true
+former.waiting=world.tick+600
 delete former.lastSeenAt
 const upgraded=new World(legacy)
-assert.equal(former.waiting,first.waiting)
+assert.equal(former.waiting,undefined)
 assert.ok(Number.isFinite(former.lastSeenAt))
 assert.ok(!('auto' in former))
 await upgraded.step({},former.lastSeenAt+rules.offlineMs+1)
@@ -72,36 +75,45 @@ assert.equal(former.waiting,undefined)
 assert.equal(former.history.length,1)
 assert.equal(reload(upgraded).teams[0].waiting,undefined)
 login(upgraded,former)
-assert.equal(former.waiting,first.waiting)
-nextInLine(world)
-assert.ok(first.eliminated)
-world.tick+=rules.cooldown
-const mineCount=world.mines.length
-world.domain.owner.fill(second.id)
-nextInLine(world)
-assert.ok(first.eliminated)
+assert.equal(former.waiting,undefined)
 world.tick+=rules.ruins
 advanceLives(world)
 world.reindex()
 world.refresh()
 nextInLine(world)
-assert.ok(!first.eliminated)
-assert.equal(first.life,2)
-assert.equal(first.key,key)
-assert.equal(world.mines.length,mineCount)
-assert.equal(first.units.length,2)
-assert.equal(first.buildings.length,1)
-assert.equal(first.kills,0)
-first.kills=3
+assert.ok(first.eliminated)
+assert.equal(first.life,1)
 const board=standings(world,first)
 const profile=board.overall.find(entry=>entry.id===first.id)
 assert.equal(profile.games,1)
-assert.equal(profile.allKills,11)
+assert.equal(profile.allKills,8)
 assert.equal(profile.total,Math.max(area,first.linked,first.history[0].peak))
 assert.ok(!JSON.stringify(board).includes(key))
 assert.ok(!JSON.stringify(board).includes(program.code))
 assert.equal(standings(world).history.length,0)
 assert.deepEqual(standings(reload(world)).overall,board.overall)
+assert.equal(checkVictory(world),false)
+assert.equal(eraClock(statistics(world,{})),'第 1 纪元 · 重启 00:10')
+const pending=reload(world)
+const late=pending.join({name:'候补',flag:'苍狼'})
+assert.equal(late.round.entered,false)
+for(let count=0;count<rules.restart;count++)await pending.step({})
+assert.equal(pending.era.number,2)
+assert.equal(pending.results[0].winner,second.name)
+assert.equal(pending.results[0].reason,'征服全境')
+assert.equal(late.life,1)
+assert.equal(late.career.games,0)
+world.tick+=rules.restart
+assert.equal(checkVictory(world),true)
+newEra(world)
+assert.equal(eraClock(statistics(world,{})),'第 2 纪元 · 剩余 60:00')
+assert.ok(!first.eliminated)
+assert.equal(first.life,2)
+assert.equal(first.units.length,2)
+assert.equal(first.buildings.length,1)
+assert.equal(first.kills,0)
+first.kills=3
+const totalLand=profile.total+first.round.peak
 
 function control(team,count){
   team.domain.clear()
@@ -126,26 +138,43 @@ assert.equal(checkVictory(world),true)
 newEra(world)
 assert.equal(first.career.wins,1)
 assert.equal(first.career.kills,11)
-assert.equal(first.career.games,1)
-assert.equal(first.career.land,profile.total)
+assert.equal(first.career.games,2)
+assert.equal(first.career.land,totalLand)
 assert.equal(first.key,key)
 assert.equal(first.program.code,program.code)
 assert.equal(first.versions.length,1)
 assert.equal(first.life,3)
-assert.equal(world.era.number,2)
+assert.equal(world.era.number,3)
 assert.equal(world.results[0].winner,first.name)
-assert.equal(standings(world).overall[0].id,first.id)
+assert.equal(world.results[0].reason,'一统天下')
 const restored=reload(world)
 assert.deepEqual(standings(restored).overall,standings(world).overall)
+assert.equal(rules.duration,36000)
 restored.tick=restored.era.start+rules.duration-1
+assert.equal(checkVictory(restored),false)
+const expected=restored.teams[standings(restored).current[0]-1]
+const wins=expected.career.wins
 await restored.step({decide:async()=>({})})
-assert.equal(restored.era.number,3)
-assert.equal(restored.results[0].winner,null)
-assert.equal(restored.teams[0].career.wins,1)
-assert.equal(restored.teams[0].career.games,2)
+assert.equal(restored.era.number,4)
+assert.equal(restored.results[0].winner,expected.name)
+assert.equal(restored.results[0].reason,'限时胜利')
+assert.equal(expected.career.wins,wins+1)
+assert.equal(restored.teams[0].career.games,3)
 assert.equal(restored.teams[0].career.kills,11)
-assert.equal(standings(restored).overall[0].games,3)
+assert.equal(standings(restored).overall[0].games,4)
 assert.equal(restored.teams[0].history.length,3)
+for(const [linked,peak,kills,winner] of [[51,60,0,2],[50,61,0,2],[50,60,6,2],[50,60,5,1]]){
+  const duel=reload(restored)
+  const [left,right]=duel.teams
+  Object.assign(left,{linked:50,kills:5})
+  Object.assign(right,{linked,kills})
+  left.round.peak=60
+  right.round.peak=peak
+  duel.tick=duel.era.start+rules.duration
+  assert.equal(standings(duel).current[0],winner)
+  assert.ok(checkVictory(duel))
+  assert.equal(duel.results[0].winner,duel.teams[winner-1].name)
+}
 const old=JSON.parse(JSON.stringify(restored.serialize()))
 delete old.era
 delete old.results
@@ -159,7 +188,7 @@ assert.equal(migrated.teams[0].key,key)
 assert.equal(standings(migrated).overall.find(entry=>entry.id===1).allKills,18)
 assert.equal(migrated.teams[0].peak,migrated.teams[0].linked)
 assert.ok(walk[tile(migrated.teams[0].spawn)])
-console.log('保护、流亡复国、再起、跨局排名、统一中断、超时结算和旧档迁移通过')
+console.log('单次入场、流亡复国、征服倒计时、换局、统一中断、超时结算和旧档迁移通过')
 
 const session=new World({seed:717})
 const player=session.join({name:'玩家',flag:'青龙'})

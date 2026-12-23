@@ -120,7 +120,7 @@ async function handle(socket,message){
       try{
         publish(team,candidate,undo)
         socket.refresh=true
-        send(socket,'feedback',{published:true,text:(undo?'已回滚':team.eliminated?'已保存，起兵后生效':'策略已生效')+' · v'+team.version})
+        send(socket,'feedback',{published:true,text:(undo?'已回滚':team.eliminated?'已保存，下次入场生效':'策略已生效')+' · v'+team.version})
         persist()
       }catch(error){send(socket,'feedback',{text:error.message})}
     })

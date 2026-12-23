@@ -156,6 +156,8 @@ button.primary{background:#b3402d;color:#fff2ca;border-color:#fcaa78;box-shadow:
 #career .row{justify-content:space-between}
 #career h2{font-size:22px;color:#ffdfa3}
 #eraClock{margin-top:4px;display:block}
+#status{white-space:nowrap;font-variant-numeric:tabular-nums}
+#status.ending{color:#ffcb77;font-weight:700}
 #rankTabs{display:flex;gap:4px;border-bottom:var(--edge);margin:16px 0 12px}
 #rankTabs button{border:none;border-radius:0;background:none;color:#b2c6be;padding:8px 14px;border-bottom:2px solid transparent}
 #rankTabs button[aria-pressed=true]{color:#ffdb93;border-color:#e7bc69;background:#ebc37011}
@@ -210,7 +212,7 @@ button.primary{background:#b3402d;color:#fff2ca;border-color:#fcaa78;box-shadow:
 <dialog id="identity" class="panel" aria-labelledby="identityTitle">
 <form id="joinForm">
 <h2 id="identityTitle">立旗出征</h2>
-<p>策略试运行通过后入场，开局拥有大本营和两名工人。灭亡后自动起兵。连续离线超过 24 小时将退出战局，再次登录后自动排队。</p>
+<p>开局拥有大本营和两名工人。每纪元最多 1 小时，只能入场一次，灭亡后下一纪元自动参战。连续离线超过 24 小时将退出战局。</p>
 <label for="nickname">玩家昵称</label>
 <input id="nickname" required maxlength="12" placeholder="输入 1–12 个字" autocomplete="off">
 <fieldset id="patterns"><legend>选择旗帜</legend><div id="flags"></div></fieldset>

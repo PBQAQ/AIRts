@@ -1,4 +1,4 @@
-import {square,BLUEPRINT} from '../common.js'
+import {square,BLUEPRINT,MARCH_MULTIPLIER} from '../common.js'
 import {columns} from '../land.js'
 import {tile,centers,nearby,walk,adjacent,size,terrain,occupied} from '../atlas.js'
 
@@ -8,7 +8,7 @@ const sites=centers.filter((point,index)=>{
   return tiles.length>=32&&tiles.filter(key=>terrain[key]==='forest').length>=4&&
     tiles.filter(key=>['plain','fertile'].includes(terrain[key])).length>=10&&tiles.filter(key=>terrain[key]==='hill').length>=3
 })
-export function randomHome(world,first){
+export function randomHome(world){
   const start=Math.floor(world.random()*sites.length)
   const {owner,claims}=world.domain
   const active=world.teams.filter(team=>!team.eliminated)
@@ -23,7 +23,7 @@ export function randomHome(world,first){
     if(danger||nearby(home,30).some(key=>owner[key]||claims[key]||busy.has(key)))continue
     const options=nearby(home,18).filter(key=>walk[key]&&terrain[key]!=='bridge'&&square(centers[key],home)>81)
     if(options.some(key=>minerals.has(key)))return {home:{...home}}
-    if(first&&options.length)return {home:{...home},mine:centers[options[Math.floor(world.random()*options.length)]]}
+    if(options.length)return {home:{...home},mine:centers[options[Math.floor(world.random()*options.length)]]}
   }
   return null
 }
@@ -80,6 +80,7 @@ export class Routes {
     return next
   }
   move(unit,goal,speed){
+    if(unit.kind!=='worker'&&square(unit,goal)>32**2)speed*=MARCH_MULTIPLIER
     const origin=tile(unit),target=tile(goal)
     let destination=goal
     if(origin!==target){

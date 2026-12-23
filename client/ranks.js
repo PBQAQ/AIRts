@@ -1,5 +1,12 @@
 import {flagColor,STEP} from '../common.js'
 
+export function eraClock({era,ends,tick,leader,victory,restarting}){
+  const early=leader&&victory<ends&&!restarting
+  const seconds=Math.ceil(Math.max(0,(early?victory:ends)-tick)*STEP/1000)
+  const label=restarting?'重启':early?'统一':'剩余'
+  return '第 '+era+' 纪元 · '+label+' '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')
+}
+
 function duration(ticks){
   const seconds=Math.ceil(Math.max(0,ticks)*STEP/1000)
   const hours=Math.floor(seconds/3600)
@@ -28,11 +35,11 @@ export function bindRanks(ui,send){
     body.replaceChildren()
     let summary,hint,empty='暂无参战记录'
     if(view==='results'){
-      summary='历届统一者 · 最近 50 局'
-      row(header,['纪元','统一者','用时','巅峰领土','策略'],true)
-      for(const result of results)row(body,[result.era,result.winner??'限时结束',duration(result.duration),
-        result.peak||'—',result.version?'v'+result.version:'—'])
-      hint='连续 30 分钟控制 80% 可通行土地即可统一。每局最多 24 小时，到时仍未统一则无人获胜。'
+      summary='历届战果 · 最近 50 局'
+      row(header,['纪元','胜者','结局','用时','连通','峰值','击杀','策略'],true)
+      for(const result of results)row(body,[result.era,result.winner??'—',result.reason??(result.winner?'一统天下':'限时结束'),
+        duration(result.duration),result.linked??'—',result.peak||'—',result.kills??'—',result.version?'v'+result.version:'—'])
+      hint='最后存活的一方获胜。连续 30 分钟控制 80% 可通行土地也可提前统一。满 1 小时按连通领土、本局峰值、击杀依次判胜。'
       empty='首个纪元尚未结束'
     }else if(view==='history'){
       summary='我的历代战绩 · 最近 30 代'
@@ -46,7 +53,7 @@ export function bindRanks(ui,send){
       const entries=all?overall:current.map(id=>byId.get(id))
       const rank=entries.findIndex(entry=>entry.id===own)+1
       summary=entries.length+' 方参战'+(own?(rank?'　我的排名 · 第 '+rank+' 名':'　等待参战'):'')
-      row(header,all?['排名','玩家','统一','局数','峰值和','最高','击杀']:['排名','玩家','状态','连通','峰值','击杀'],true)
+      row(header,all?['排名','玩家','胜场','局数','峰值和','最高','击杀']:['排名','玩家','状态','连通','峰值','击杀'],true)
       entries.forEach((entry,index)=>{
         const line=row(body,[index+1,entry.name+(entry.id===own?' · 我':''),
           ...(all?[entry.wins,entry.games,entry.total,entry.best,entry.allKills]:[entry.status,entry.linked,entry.peak,entry.kills])])
@@ -63,8 +70,8 @@ export function bindRanks(ui,send){
           line.cells[1].append(badge)
         }
       })
-      hint=all?'按统一次数、历局连通领土峰值之和、总击杀依次排名。含本局，同一局多次起兵只计一次峰值。':
-        '按当前连通格数、本局连通峰值、本局击杀依次排名。灭亡和重新起兵均保留本局战绩。'
+      hint=all?'按胜场、历局连通领土峰值之和、总击杀依次排名。含本局。':
+        '按当前连通格数、本局连通峰值、本局击杀依次排名。灭亡后保留战绩，下一纪元再入场。'
     }
     ui('rankSummary').textContent=summary
     ui('rankHint').textContent=hint
@@ -88,7 +95,7 @@ export function bindRanks(ui,send){
     receive(message){data=message;render()},
     update(stats,players){
       const {era,ends,leader,tick,victory}=stats
-      ui('eraClock').textContent='第 '+era+' 纪元 · '+(leader?players[leader]?.[1]+' 距统一 '+duration(victory-tick):'剩余 '+duration(ends-tick))
+      ui('eraClock').textContent=eraClock(stats)+(leader&&victory<ends&&!stats.restarting?' · '+players[leader]?.[1]+' 即将统一':'')
       if(panel.open&&data&&era!==data.era)send('standings')
     }
   }
