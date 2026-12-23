@@ -3,7 +3,7 @@ import {STATS,BLUEPRINT,TYPES,generator,square,STOCK} from '../common.js'
 import {tile,terrain,nearby,centers,walk} from '../atlas.js'
 import {Grid,Routes} from './terrain.js'
 import {initRecord,checkVictory,rules} from './standings.js'
-import {deploy,resetArmy,advanceLives,newEra,refugeSites,nextInLine} from './dynasty.js'
+import {deploy,resetArmy,advanceLives,newEra,refugeSites,nextInLine,expirePlayers} from './dynasty.js'
 import {validateIdentity} from './players.js'
 import {Domain} from './domain.js'
 import {census,economy,validateSite} from './economy.js'
@@ -38,6 +38,7 @@ export class World {
     this.shots=[]
     this.projectiles=save.projectiles??[]
     this.random=generator(this.seed+this.tick)
+    expirePlayers(this)
     this.reindex()
     this.refresh()
   }
@@ -99,7 +100,7 @@ export class World {
     for(const team of this.teams){
       if(team.eliminated)continue
       const sites=nearby(team.spawn,58).filter(key=>walk[key]&&terrain[key]!=='bridge'&&square(centers[key],team.spawn)>38**2&&
-        this.mines.every(mine=>square(mine,centers[key])>21**2)&&this.teams.every(other=>square(other.spawn,centers[key])>34**2))
+        this.mines.every(mine=>square(mine,centers[key])>21**2)&&this.teams.every(other=>other.inactive||square(other.spawn,centers[key])>34**2))
       if(sites.length)this.mines.push({id:this.mines.length+1,...centers[sites[Math.floor(this.random()*sites.length)]],rich:true})
     }
     this.refresh()
@@ -179,7 +180,11 @@ export class World {
       memory:team.memory,trained:team.trained,kills:team.kills,last:team.last}
   }
   validateSite(team,point){return validateSite(this,team,point)}
-  async step(strategies){
+  async step(strategies,now=Date.now()){
+    if(expirePlayers(this,now)){
+      this.reindex()
+      this.refresh()
+    }
     const plans=[],pending=[]
     let view
     for(const team of this.teams){

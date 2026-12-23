@@ -1,5 +1,5 @@
 import {Worker} from 'node:worker_threads'
-import {record} from './world.js'
+import {World,record} from './world.js'
 import {commanderFor,commanderView} from './commanders.js'
 import {sanitize} from './players.js'
 import {CONSTRUCTIBLE,TYPES,JS_MAX_BYTES,WASM_MAX_BYTES} from '../common.js'
@@ -17,6 +17,14 @@ export function program(input){
 
 export async function validateProgram(strategies,world,team,input){
   const candidate=program(input)
+  if(!team){
+    world=new World(structuredClone(world.serialize()))
+    team=world.join(input)
+    if(team.eliminated){
+      world=new World({seed:world.seed,tick:world.tick,era:world.era})
+      team=world.join(input)
+    }
+  }
   const state=world.observation(team,null,candidate.kind)
   const result=await strategies.run(candidate,{...state,memory:{}},true)
   if(result.error)throw Error(result.error)

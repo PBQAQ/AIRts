@@ -67,7 +67,21 @@ h1,h2,p{margin:0}h1{font:700 22px/1.35 Georgia,"Songti SC",serif;letter-spacing:
 #flags label:has(input:focus-visible){outline:2px solid var(--gold)}
 #flags b{background:var(--tint);color:#13312d;clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%);height:37px;width:32px;text-align:center;line-height:31px;font-size:18px;font-family:serif;margin-bottom:3px}
 #identity .row{justify-content:flex-end}
-#formError{color:#ffc38b;min-height:23px;font-size:13px}
+#joinUpload{display:block;position:relative;margin:6px 0;color:#ffdf9f;text-align:center;padding:10px;background:#0d2022;border:1px dashed #c2a674;border-radius:4px;overflow-wrap:anywhere}
+#joinUpload:focus-within,#joinUpload:hover{background:#284640;border-color:#ffda8e}
+#joinUpload:has(input:valid){color:#a5dfcd;border:1px solid #79b796}
+#joinFile{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#joinCopy{color:var(--gold);font-size:12px;padding:3px 7px}
+#identity .strategyRow{justify-content:space-between;flex-wrap:wrap;gap:4px}
+#formError{color:#ffc38b;min-height:23px;font-size:13px;overflow-wrap:anywhere}
+@media(max-height:920px),(max-width:580px){
+  #identity{padding:16px}
+  #identity p{margin:6px 0 10px}
+  #nickname{padding:6px 10px;margin:4px 0 9px}
+  #flags{gap:4px}
+  #flags label{flex-direction:row;justify-content:center;gap:4px;padding:6px 1px}
+  #flags b{height:24px;width:20px;line-height:21px;font-size:13px;margin:0}
+}
 #execution{display:block;color:#96dcc4;margin:5px 0}
 #telemetry{background:#102422dd;border:var(--edge);border-radius:5px;padding:5px 8px;bottom:6px;max-width:95vw}
 #guide,#info,#inspect{bottom:42px}
@@ -83,6 +97,7 @@ button.primary{background:#b3402d;color:#fff2ca;border-color:#fcaa78;box-shadow:
 #actions{padding:8px}
 #guide h2:before{content:"◆";font-size:11px;color:#e97554;margin-right:9px}
 #info .row h2{overflow-wrap:anywhere}
+#edit{flex-shrink:0}
 @media(max-width:580px){#actions{padding:5px}#tools{padding:4px}}
 #info{width:min(365px,calc(100vw - 20px));max-height:calc(100dvh - 168px);overflow:auto}
 #stock{display:grid;grid-template-columns:repeat(5,1fr);margin:12px 0;border-block:var(--edge);padding:9px 0}
@@ -156,10 +171,7 @@ button.primary{background:#b3402d;color:#fff2ca;border-color:#fcaa78;box-shadow:
 #career .hint{color:#c6d3c8;font-size:12px;margin-top:12px}
 #rankSummary{color:#ffdc97;font-size:13px;margin-bottom:9px}
 #rankEmpty{text-align:center;padding:30px 0;color:#c6d3c8}
-#lifeBar{padding-top:7px;margin-top:8px;border-top:var(--edge);color:#ffda8d;font-size:13px}
-#lifeActions{margin-top:6px;display:flex;gap:8px;align-items:center}
-#lifeActions button{padding:4px 9px;font-size:13px}
-#autoReturn[aria-pressed=true]{color:#96edbf}
+#lifeStatus{padding-top:7px;margin-top:8px;border-top:var(--edge);color:#ffda8d;font-size:13px}
 @media(max-width:600px){
   #career{padding:14px 11px}
   #rankTabs button{padding:7px 5px;flex:1;font-size:13px;white-space:nowrap}
@@ -188,9 +200,9 @@ button.primary{background:#b3402d;color:#fff2ca;border-color:#fcaa78;box-shadow:
 </dialog>
 <section id="legend" class="panel" hidden><h2>资源分布</h2><div id="swatches"></div><small>斜线为断供区 · 悬停查看地块</small></section>
 <canvas id="minimap" class="panel" width="512" height="376" hidden aria-label="领土小地图" title="点击或拖动定位 · 白框表示视野"></canvas>
-<section id="guide" class="panel"><h2>神州战场</h2><small>悬停查看地块信息，点击领土放大。深浅双线标出国界，斜纹表示断供。</small><small>地图始终朝北。滚轮缩放，左键平移，放大后可点击小地图定位。</small><button id="guideCopy" aria-live="polite">复制 AI 提示词</button><small>发给 AI 生成策略文件，加入战局后上传。</small></section>
+<section id="guide" class="panel"><h2>神州战场</h2><small>悬停查看地块信息，点击领土放大。深浅双线标出国界，斜纹表示断供。</small><small>地图始终朝北。滚轮缩放，左键平移，放大后可点击小地图定位。</small><button id="guideCopy" aria-live="polite">复制 AI 提示词</button><small>发给 AI 生成策略文件，加入战局时上传。</small></section>
 <section id="info" class="panel" hidden><div class="row"><h2 id="name"></h2><button id="edit" class="primary" hidden>上传策略</button></div>
-<div id="lifeBar"><span id="lifeStatus"></span><div id="lifeActions" hidden><button id="return" class="primary" hidden>重新起兵</button><button id="autoReturn" aria-pressed="false">自动起兵 · 关</button></div></div>
+<div id="lifeStatus"></div>
 <div id="stock" title="库存与上个五秒周期净产量"></div><small id="domain"></small><small id="people"></small><small id="alert"></small>
 <p id="army"></p><details><summary>建筑与生产</summary><p id="buildings"></p></details><small id="production"></small><small id="execution"></small><div id="log"></div></section>
 <section id="inspect" class="panel" hidden><h2 id="object"></h2><small id="description"></small></section>
@@ -198,12 +210,15 @@ button.primary{background:#b3402d;color:#fff2ca;border-color:#fcaa78;box-shadow:
 <dialog id="identity" class="panel" aria-labelledby="identityTitle">
 <form id="joinForm">
 <h2 id="identityTitle">立旗出征</h2>
-<p>随机落地，开局拥有大本营和两名工人。加入后点「上传策略」，可复制提示词让 AI 帮你写策略。首次发布前工人会待命。</p>
-<label for="nickname">玩家名字</label>
+<p>策略试运行通过后入场，开局拥有大本营和两名工人。灭亡后自动起兵。连续离线超过 24 小时将退出战局，再次登录后自动排队。</p>
+<label for="nickname">玩家昵称</label>
 <input id="nickname" required maxlength="12" placeholder="输入 1–12 个字" autocomplete="off">
 <fieldset id="patterns"><legend>选择旗帜</legend><div id="flags"></div></fieldset>
+<div class="row strategyRow"><label for="joinFile">开局策略文件（必选）</label><button id="joinCopy" type="button" aria-live="polite">复制 AI 提示词</button></div>
+<label id="joinUpload"><span id="joinFileName">选择文件或拖到这里</span><input id="joinFile" type="file" accept=".js,.wasm" aria-describedby="joinLimits" required></label>
+<small id="joinLimits">.js ≤ 16 KiB　·　.wasm ≤ 1 MiB</small>
 <div id="formError" role="alert"></div>
-<div class="row"><button id="cancel" type="button">继续观战</button><button class="primary" id="enter" type="submit">确认加入</button></div>
+<div class="row"><button id="cancel" type="button">继续观战</button><button class="primary" id="enter" type="submit" disabled>上传并加入</button></div>
 </form></dialog>
 <aside id="studio" hidden class="panel" aria-labelledby="title">
 <div class="row"><h2 id="title">上传策略</h2><button id="close">关闭</button></div>

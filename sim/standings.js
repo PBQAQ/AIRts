@@ -4,12 +4,15 @@ import {STEP} from '../common.js'
 const second=1000/STEP
 export const rules={
   exile:120*second, cooldown:60*second, shield:45*second, ruins:180*second,
+  offlineMs:24*60*60*1000,
   hold:30*60*second, duration:24*60*60*second,
   required:Math.ceil(walk.reduce((total,value)=>total+value,0)*.8)
 }
 
 export function initRecord(team,entered=true){
-  team.auto??=team.bot
+  delete team.auto
+  delete team.autoQueued
+  if(!team.bot)team.lastSeenAt??=Date.now()
   team.career??={wins:0,games:0,land:0,kills:0,best:0}
   team.round??={entered,peak:0,kills:0}
   team.history??=[]
@@ -18,10 +21,7 @@ export function initRecord(team,entered=true){
   team.peak??=0
   team.shieldUntil??=0
   team.arrears??=0
-  if(team.eliminated&&team.auto&&team.waiting==null){
-    team.waiting=(team.destroyedAt??0)+rules.cooldown
-    team.autoQueued=true
-  }
+  if(team.eliminated&&!team.inactive)team.waiting??=(team.destroyedAt??-rules.cooldown)+rules.cooldown
 }
 
 export function recordLife(world,team,reason){
@@ -31,6 +31,7 @@ export function recordLife(world,team,reason){
 }
 
 export function status(team,tick){
+  if(team.inactive)return '离线退场'
   if(team.eliminated)return team.waiting==null?'已灭':team.waiting>tick?'冷却':'候补'
   if(team.exileUntil)return '流亡'
   if(team.shieldUntil>tick)return '保护'
@@ -47,7 +48,7 @@ export function standings(world,owner){
   })
   const overall=rows.filter(row=>row.games).sort((first,last)=>last.wins-first.wins||
     last.total-first.total||last.allKills-first.allKills||first.id-last.id)
-  const current=rows.filter(row=>row.entered).sort((first,last)=>last.linked-first.linked||
+  const current=rows.filter(row=>row.entered&&!world.teams[row.id-1].inactive).sort((first,last)=>last.linked-first.linked||
     last.peak-first.peak||last.kills-first.kills||first.id-last.id)
   return {era:world.era.number,overall,current:current.map(row=>row.id),results:world.results,
     own:owner?.id,history:owner?.history??[]}

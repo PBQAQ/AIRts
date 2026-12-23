@@ -53,7 +53,14 @@ async function connect(key,focus){
     assert.ok(packet instanceof ArrayBuffer)
     return reader.decode(packet)
   }
-  return {socket,send,read,reader,frame}
+  const reply=async()=>{
+    for(;;){
+      const packet=await read()
+      if(!(packet instanceof ArrayBuffer))return packet
+      reader.decode(packet)
+    }
+  }
+  return {socket,send,read,reader,frame,reply}
 }
 
 function snapshot(frame,owner){
@@ -83,23 +90,40 @@ try{
   await start()
   const first=await connect()
   snapshot(await first.frame(),0)
-  first.send('join',{name:'断线演练',flag:'青龙'})
-  let welcome
-  do{
-    welcome=await first.read()
-    if(welcome instanceof ArrayBuffer)first.reader.decode(welcome)
-  }while(welcome.type!=='welcome')
+  const profile={name:'断线演练',flag:'青龙'}
+  const health=async()=>await (await fetch(address+'/health')).json()
+  const before=await health()
+  for(const invalid of [{},{kind:'js',code:' '},{kind:'js',code:'function tick(){return null}'},
+    {kind:'wasm',binary:'AGFzbQEAAAA='}]){
+    first.send('join',{...profile,...invalid})
+    const failure=await first.reply()
+    assert.equal(failure.type,'joinError')
+    assert.ok(failure.text)
+    assert.equal((await health()).players,before.players)
+  }
+  const code='function tick(state){if(state.army.worker!==2||state.buildings[0].kind!=="hq")throw Error("开局异常");return {memory:{rounds:(state.memory.rounds||0)+1}}}'
+  first.send('join',{...profile,kind:'js',code})
+  const welcome=await first.reply()
+  assert.equal(welcome.type,'welcome')
   const {own,key}=welcome
   assert.ok(own&&key)
+  assert.equal(own,before.players+1)
   let joined
   do{joined=await first.frame()}while(joined.focus?.own!==own)
   assert.ok(joined.focus.editable)
+  assert.equal(joined.stats.focus.kind,'js')
+  assert.equal(joined.stats.focus.version,1)
+  assert.equal(joined.stats.focus.runs,1)
+  assert.equal(joined.stats.focus.failures,0)
+  assert.equal(joined.stats.focus.undo,false)
+  assert.ok(!('auto' in joined.stats.focus))
   first.socket.terminate()
   const viewer=await connect(null,own)
   const viewed=await viewer.frame()
   snapshot(viewed,0)
   assert.equal(viewed.focus.id,own)
   assert.ok(!JSON.stringify(viewed).includes(key))
+  assert.ok(!JSON.stringify(viewed).includes(code))
   await viewer.frame()
   const resumed=await connect(key)
   const restored=await resumed.frame()
@@ -127,6 +151,8 @@ try{
   await stop()
   const file=join(dir,'realms.json')
   const saved=JSON.parse(await readFile(file,'utf8'))
+  assert.equal(saved.teams[own-1].program.code,code)
+  assert.equal(saved.teams[own-1].memory.rounds,saved.teams[own-1].runs)
   saved.teams[own-1].kills=17
   saved.teams[own-1].round.peak=230
   saved.era.start=saved.tick-rules.duration+1
@@ -151,6 +177,36 @@ try{
     await stop()
   }
   console.log('跨局总榜与玩家身份连续重启两次，结算无重复')
+  const expired=JSON.parse(await readFile(file,'utf8'))
+  const player=expired.teams[own-1]
+  assert.ok(Number.isFinite(player.lastSeenAt))
+  player.lastSeenAt=Date.now()-rules.offlineMs-1
+  await writeFile(file,JSON.stringify(expired))
+  await start()
+  const observer=await connect(null,own)
+  const withoutPlayer=await observer.frame()
+  assert.equal(withoutPlayer.focus.id,0)
+  assert.ok(!withoutPlayer.roster.list.some(row=>row[0]===own))
+  assert.ok(!withoutPlayer.add.some(row=>row[2]===own))
+  assert.equal((await health()).players,before.players)
+  await stop()
+  const retired=JSON.parse(await readFile(file,'utf8')).teams[own-1]
+  assert.equal(retired.lastSeenAt,player.lastSeenAt)
+  assert.equal(retired.inactive,true)
+  assert.equal(retired.waiting,undefined)
+  await start()
+  const returning=await connect(key)
+  const back=await returning.frame()
+  assert.equal(back.focus.own,own)
+  assert.ok(back.roster.list.some(row=>row[0]===own))
+  assert.ok(back.stats.focus.waiting!=null||!back.stats.focus.eliminated)
+  await stop()
+  const recovered=JSON.parse(await readFile(file,'utf8')).teams[own-1]
+  assert.ok(!recovered.inactive)
+  assert.ok(recovered.lastSeenAt>retired.lastSeenAt)
+  assert.equal(recovered.program.code,code)
+  assert.equal(recovered.history.length,retired.history.length)
+  console.log('超时退场、旁观不续期、原身份重连恢复参战通过')
   console.log('WebSocket 入局、断线恢复、旁观权限、缺帧重同步、存档重启通过')
 }finally{
   await stop()

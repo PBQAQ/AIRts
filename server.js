@@ -6,7 +6,7 @@ import {World} from './sim/world.js'
 import {Strategies,validateProgram,publish} from './sim/program.js'
 import {Projection,send} from './sim/network.js'
 import {seedWorld} from './sim/roster.js'
-import {enlist} from './sim/dynasty.js'
+import {login} from './sim/dynasty.js'
 import {standings} from './sim/standings.js'
 import {STEP} from './common.js'
 import {PROTOCOL} from './replication.js'
@@ -37,7 +37,7 @@ const sdk=await readFile(new URL('./sdk/team.rs',import.meta.url))
 const server=createServer((request,response)=>{
   if(request.url==='/health'){
     response.writeHead(200,{'Content-Type':'application/json'})
-    response.end(JSON.stringify({tick:world.tick,era:world.era.number,hz:10,players:world.teams.length,active:world.teams.filter(team=>!team.eliminated).length,
+    response.end(JSON.stringify({tick:world.tick,era:world.era.number,hz:10,players:world.teams.filter(team=>!team.inactive).length,active:world.teams.filter(team=>!team.eliminated).length,
       ai:world.teams.filter(team=>team.bot).length,scripts:world.teams.filter(team=>team.program&&!team.eliminated).length,
       runs:world.teams.reduce((sum,team)=>sum+team.runs,0),connections:sockets.clients.size,
       units:world.entities.length-world.buildings.length,buildings:world.buildings.length,...world.stats}))
@@ -59,6 +59,7 @@ async function handle(socket,message){
   if(message.type==='hello'){
     if(message.protocol!==PROTOCOL)return socket.close(4001,'reload')
     socket.own=world.teams.find(team=>team.key&&team.key===message.key)
+    if(socket.own)login(world,socket.own)
     socket.projection=new Projection()
     const selected=Number.isInteger(message.focus)?world.teams[message.focus-1]:null
     focus(socket,socket.own??selected)
@@ -69,25 +70,24 @@ async function handle(socket,message){
     send(socket,'standings',standings(world,socket.own))
     return
   }
-  if(message.type==='return'||message.type==='auto'){
-    const team=socket.own
-    if(!team||message.id!==team.id)return
-    changes.push(()=>{
-      enlist(world,team,message.type)
-      world.revision++
-      focus(socket,team)
-      persist()
-    })
-    return
-  }
   if(message.type==='join'){
     if(socket.joining)return
     if(socket.own)return focus(socket,socket.own)
     socket.joining=true
+    let candidate
+    try{
+      if(!message.kind)throw Error('加入前请上传策略文件，旧版页面请刷新后重试')
+      const result=await validateProgram(strategies,world,null,message)
+      candidate=result.candidate
+    }catch(error){
+      socket.joining=false
+      return send(socket,'joinError',{text:error.message})
+    }
     changes.push(()=>{
       try{
-        if(socket.readyState!==1)return
+        if(socket.readyState!==1||socket.own)return
         socket.own=world.join(message)
+        publish(socket.own,candidate)
         send(socket,'welcome',{own:socket.own.id,key:socket.own.key})
         focus(socket,socket.own)
         persist()
@@ -143,11 +143,16 @@ let deadline=performance.now(),stopping=false,timer,active
 async function cycle(){
   for(const change of changes.splice(0))change()
   const previous=world.revision
-  await world.step(strategies)
+  const now=Date.now()
+  for(const socket of sockets.clients){
+    if(socket.readyState===1&&socket.own)socket.own.lastSeenAt=now
+  }
+  await world.step(strategies,now)
   for(const socket of sockets.clients){
     socket.budget=Math.min(24,socket.budget+4)
     if(!socket.projection||socket.readyState!==1)continue
     if(socket.bufferedAmount>262144){socket.close(1013,'overloaded');continue}
+    if(socket.selected?.inactive)focus(socket,null)
     if(socket.own&&!socket.own.eliminated&&socket.selected!==socket.own)focus(socket,socket.own)
     socket.projection.frame(world,socket)
   }

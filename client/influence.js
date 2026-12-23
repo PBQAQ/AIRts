@@ -99,25 +99,35 @@ export class Influence {
   }
 }
 
-export function emblem(flag,color){
+export function emblem(name,color,bot){
   const canvas=document.createElement('canvas')
-  canvas.width=canvas.height=112
   const context=canvas.getContext('2d')
+  const font='600 28px system-ui,"Microsoft YaHei",sans-serif'
+  context.font=font
+  canvas.width=Math.ceil(context.measureText(name).width)+48
+  canvas.height=48
+  context.scale(2,2)
   context.beginPath()
-  context.roundRect(5,5,102,102,26)
-  context.fillStyle='#10241f'
+  context.roundRect(1,1,canvas.width/2-2,22,4)
+  context.fillStyle='#10241ff5'
   context.fill()
   context.strokeStyle=color
-  context.lineWidth=6
+  context.lineWidth=1.5
   context.stroke()
+  context.fillStyle=color
+  context.beginPath()
+  context.moveTo(5,6);context.lineTo(14,6);context.lineTo(14,18);context.lineTo(9.5,15);context.lineTo(5,18)
+  context.fill()
   context.fillStyle='#fff7db'
-  context.font='bold 72px "Songti SC","SimSun",serif'
-  context.textAlign='center'
+  context.font='600 14px system-ui,"Microsoft YaHei",sans-serif'
   context.textBaseline='middle'
-  context.fillText(flag.at(-1),56,59)
+  context.fillText(name,18,12.5)
   const texture=new Three.CanvasTexture(canvas)
   texture.colorSpace=Three.SRGBColorSpace
-  const sprite=new Three.Sprite(new Three.SpriteMaterial({map:texture,depthTest:false,depthWrite:false,sizeAttenuation:false}))
+  texture.minFilter=Three.LinearFilter
+  texture.generateMipmaps=false
+  const sprite=new Three.Sprite(new Three.SpriteMaterial({map:texture,depthTest:false,depthWrite:false,sizeAttenuation:false,fog:false}))
+  sprite.userData={bot,aspect:canvas.width/canvas.height}
   sprite.renderOrder=5
   return sprite
 }

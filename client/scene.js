@@ -145,7 +145,7 @@ export class Scene {
       banner.visible=false
       this.banners.set(id,banner)
       this.scene.add(banner)
-      const badge=emblem(flag,color)
+      const badge=emblem(name,color,player[4])
       badge.visible=false
       this.emblems.set(id,badge)
       this.scene.add(badge)
@@ -163,6 +163,14 @@ export class Scene {
     this.center.set(510,0,368)
     const width=innerWidth>650?Math.max(1100,980*innerWidth/(innerWidth-230)):1100
     this.span=Math.max(850,width*innerHeight/innerWidth)
+    this.labelLeft=0
+    this.labelRight=innerWidth
+    if(this.campFocus&&innerWidth>870){
+      this.labelLeft=document.getElementById('info').getBoundingClientRect().right+4
+      this.labelRight=document.getElementById('tools').getBoundingClientRect().left-4
+      this.span=Math.max(this.span,1024*innerHeight/(this.labelRight-this.labelLeft))
+      this.center.x-=(this.labelLeft+this.labelRight-innerWidth)*this.span/(2*innerHeight)
+    }
   }
   go(point,span=98){
     this.wide=false
@@ -274,13 +282,45 @@ export class Scene {
     }
     this.beams.length=count
   }
+  layoutEmblems(pixels){
+    const height=pixels<5?20:pixels<11?24:26
+    const badges=Array.from(this.emblems.values()).filter(badge=>badge.visible)
+    const priority=badge=>badge.userData.anchor.owner===this.campFocus?.id?2:badge.userData.bot?0:1
+    badges.sort((first,last)=>priority(last)-priority(first))
+    const placed=[]
+    for(const badge of badges){
+      const box=badge.userData
+      const point=this.cursor.copy(badge.position).project(this.camera)
+      if(Math.abs(point.x)>1||Math.abs(point.y)>1||Math.abs(point.z)>1){
+        badge.visible=false
+        continue
+      }
+      const left=(point.x+1)*innerWidth/2,top=(1-point.y)*innerHeight/2
+      const width=Math.round(height*box.aspect)
+      box.width=width
+      box.height=height
+      box.x=Three.MathUtils.clamp(Math.round(left-width/2),this.wide?this.labelLeft:0,(this.wide?this.labelRight:innerWidth)-width)+width/2
+      const offset=[0,-.5,.5,-1,1].find(shift=>{
+        const center=Math.round(top)+shift*height
+        return center>=height/2&&center<=innerHeight-height/2&&
+          !placed.some(other=>Math.abs(other.x-box.x)<(width+other.width)/2&&Math.abs(other.y-center)<height)
+      })
+      if(offset===undefined){
+        badge.visible=false
+        continue
+      }
+      box.y=Math.round(top)+offset*height
+      badge.center.set(.5+(left-box.x)/width,.5+(box.y-top)/height)
+      badge.scale.set(width/this.focalPixels,height/this.focalPixels,1)
+      placed.push(box)
+    }
+  }
   pick(left,top){
     if(this.overview){
       for(const badge of this.emblems.values()){
         if(!badge.visible)continue
-        const point=badge.position.clone().project(this.camera)
-        const radius=badge.scale.x*this.focalPixels/2
-        if(Math.abs((point.x+1)*innerWidth/2-left)<radius&&Math.abs((1-point.y)*innerHeight/2-top)<radius)return badge.userData.anchor
+        const box=badge.userData
+        if(Math.abs(box.x-left)<=box.width/2&&Math.abs(box.y-top)<=box.height/2)return box.anchor
       }
       return this.groundAt(left,top)
     }
@@ -342,9 +382,7 @@ export class Scene {
       if(this.overview){
         const badge=this.emblems.get(item.owner)
         if(badge&&!(item.flags&1)&&(item.kind==='hq'||item.kind==='town'&&!badge.visible)){
-          const width=Math.min(29,Math.max(17,pixels*3.3))/this.focalPixels
           badge.position.set(item.x,this.land.height(item.x,item.z)+1,item.z)
-          badge.scale.set(width,width,1)
           badge.visible=true
           badge.userData.anchor=item
         }
@@ -367,7 +405,8 @@ export class Scene {
         drawSoldier(this,item,armySize,now)
       }
     }
-    if(!this.overview){
+    if(this.overview)this.layoutEmblems(pixels)
+    else{
       for(const mine of this.mines)this.draw('ore',mine.x,mine.z,mine.ore===0?.38:mine.rich?1.42:1,0)
       this.scenery.update(this.bounds(),structures,this.mines,this.span)
       this.campLife.update(this,structures,now)

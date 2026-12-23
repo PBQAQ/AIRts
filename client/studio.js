@@ -1,7 +1,7 @@
 import {JS_MAX_BYTES,WASM_MAX_BYTES} from '../common.js'
 import {strategyPrompt} from './prompt.js'
 
-async function readStrategy(file){
+export async function readStrategy(file){
   const extension=file.name.split('.').pop().toLowerCase()
   if(!file.name.includes('.')||!['js','wasm'].includes(extension))throw Error('请选择 .js 或 .wasm 文件')
   if(!file.size)throw Error('文件是空的，请重新选择')
@@ -44,6 +44,7 @@ export function bindStudio(ui,send,notice){
     }
   }
   ui('guideCopy').onclick=event=>copy(event.currentTarget,'')
+  ui('joinCopy').onclick=event=>copy(event.currentTarget,'')
   ui('copyPrompt').onclick=event=>copy(event.currentTarget,ui('request').value.trim())
   ui('edit').onclick=()=>{if(owner)panel.hidden=false}
   ui('close').onclick=()=>panel.hidden=true

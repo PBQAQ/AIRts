@@ -38,7 +38,7 @@ export function bindRanks(ui,send){
       summary='我的历代战绩 · 最近 30 代'
       row(header,['世代','结局','纪元','存续','峰值','击杀','策略'],true)
       for(const life of history)row(body,[life.life,life.reason,life.era,duration(life.duration),life.peak,life.kills,'v'+life.version])
-      hint='每一代在灭亡或纪元结束时记入。复国成功会延续当前世代。'
+      hint='每一代在灭亡、离线退场或纪元结束时记入。复国成功会延续当前世代。'
       empty=own?'尚无结束的世代':'加入战局后可查看个人记录'
     }else{
       const all=view==='all'

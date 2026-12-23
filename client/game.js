@@ -1,6 +1,6 @@
 import {Scene} from './scene.js'
 import {Minimap} from './minimap.js'
-import {bindStudio} from './studio.js'
+import {bindStudio,readStrategy} from './studio.js'
 import {bindRanks} from './ranks.js'
 import {FrameReader,PROTOCOL} from '../replication.js'
 import {STEP} from '../common.js'
@@ -12,6 +12,7 @@ const canvas=ui('field')
 const scoreboard=[...document.querySelectorAll('#stats b')]
 const key='realms.rts.1'
 let scene,minimap,socket,own,focus,stats,studio,ranks,players=[],selectedId=null,hover=null
+let openingStrategy
 const encoder=new TextEncoder()
 let sent=0,traffic=0
 let frames=0,bytes=0,since=performance.now(),timer
@@ -28,6 +29,12 @@ function send(type,body={}){
   socket.send(packet)
   sent+=encoder.encode(packet).length
   return true
+}
+function joinStatus(text='',busy=false){
+  ui('joinForm').inert=busy
+  ui('enter').disabled=busy||!openingStrategy
+  mark(ui('enter'),busy?'正在试运行…':'上传并加入')
+  mark(ui('formError'),text)
 }
 function choose(id){
   hover=null
@@ -67,17 +74,12 @@ function info(message){
   const seconds=until=>Math.max(0,Math.ceil((until-message.tick)/10))
   let state=team.life?'第 '+team.life+' 代':'尚未入场'
   if(team.eliminated){
-    if(team.waiting!=null)state+=seconds(team.waiting)?' · 起兵冷却 '+seconds(team.waiting)+' 秒':' · 候补中，等待安全的出生地'
-    else state+=' · 已灭亡，战绩已保留'+(seconds(team.ready)?' · 冷却 '+seconds(team.ready)+' 秒':'')
+    if(team.waiting!=null)state+=seconds(team.waiting)?' · '+seconds(team.waiting)+' 秒后自动排队起兵':' · 候补中，等待安全的出生地'
+    else state+=' · 等待自动起兵'
   }else if(team.exile)state+=' · 流亡剩余 '+seconds(team.exile)+' 秒，需在中立地建成城镇中心'
   else if(team.shield>message.tick)state+=' · 保护剩余 '+seconds(team.shield)+' 秒，出击后解除'
   mark(ui('lifeStatus'),state)
-  ui('lifeActions').hidden=team.id!==own
   if(team.id!==own)return
-  ui('return').hidden=!team.eliminated||team.waiting!=null
-  mark(ui('return'),seconds(team.ready)?'预约起兵':'重新起兵')
-  mark(ui('autoReturn'),'自动起兵 · '+(team.auto?'开':'关'))
-  ui('autoReturn').setAttribute('aria-pressed',String(team.auto))
   mark(ui('execution'),team.eliminated?'策略已停止':!team.kind?'等待上传策略 · 工人已就绪':(team.kind==='js'?'QuickJS':'WASM')+' · v'+team.version+' · 已执行 '+team.runs.toLocaleString()+' 轮'+(team.failures?' · 连续异常 '+team.failures+' 次':''))
   ui('log').replaceChildren(...team.log.slice(0,3).map(event=>{
     const row=document.createElement('div')
@@ -103,7 +105,10 @@ function receive(message){
     if(message.key){
       localStorage.setItem(key,message.key)
       ui('identity').close()
-      ui('enter').disabled=false
+      ui('joinForm').reset()
+      mark(ui('joinFileName'),'选择文件或拖到这里')
+      openingStrategy=null
+      joinStatus()
     }
   }else if(message.type==='focus'){
     own=message.own
@@ -121,13 +126,12 @@ function receive(message){
     ui('info').hidden=!message.id
     ui('guide').hidden=!!message.id
     if(message.id){
-      mark(ui('name'),players[message.id][5]+' · '+players[message.id][1]+(message.id===own?' · 我':''))
+      mark(ui('name'),players[message.id][1]+' · '+players[message.id][5]+(message.id===own?' · 我':''))
       ui('name').style.color=players[message.id][7]
       if(changed&&selectedId===null&&!players[message.id][6])scene.go(message.spawn,65)
     }
   }else if(message.type==='joinError'){
-    ui('enter').disabled=false
-    mark(ui('formError'),message.text)
+    joinStatus(message.text)
   }else if(message.type==='feedback')studio.feedback(message)
 }
 function clearWorld(){
@@ -201,6 +205,7 @@ function connect(){
   connection.onclose=event=>{
     clearTimeout(watchdog)
     if(socket!==connection)return
+    if(ui('joinForm').inert)joinStatus('连接中断，请在重连后重试')
     clearWorld()
     mark(ui('status'),'连接中断')
     if(event.code===4001)return notice('战场协议已更新，请刷新页面',true)
@@ -210,8 +215,6 @@ function connect(){
 }
 function bind(){
   ranks=bindRanks(ui,send)
-  ui('return').onclick=()=>send('return',{id:own})
-  ui('autoReturn').onclick=()=>send('auto',{id:own})
   studio=bindStudio(ui,send,notice)
   for(const kind of STOCK){
     const row=document.createElement('div')
@@ -240,11 +243,7 @@ function bind(){
   ui('join').onclick=()=>{
     selectedId=null
     if(own)choose(own)
-    else {
-      mark(ui('formError'),'')
-      ui('enter').disabled=false
-      ui('identity').showModal()
-    }
+    else ui('identity').showModal()
   }
   for(const flag of FLAGS){
     const choice=document.createElement('label')
@@ -260,11 +259,32 @@ function bind(){
     ui('flags').append(choice)
   }
   ui('cancel').onclick=()=>ui('identity').close()
+  ui('identity').oncancel=event=>{if(ui('joinForm').inert)event.preventDefault()}
+  ui('joinFile').onchange=async event=>{
+    const picker=event.currentTarget
+    const file=picker.files[0]
+    openingStrategy=null
+    mark(ui('joinFileName'),file?.name??'选择文件或拖到这里')
+    joinStatus(file?'正在读取文件…':'')
+    if(!file)return
+    try{
+      const strategy=await readStrategy(file)
+      if(picker.files[0]!==file)return
+      openingStrategy=strategy
+      joinStatus()
+    }catch(error){
+      if(picker.files[0]!==file)return
+      picker.value=''
+      mark(ui('joinFileName'),'重新选择文件或拖到这里')
+      joinStatus(error.message)
+    }
+  }
   ui('joinForm').onsubmit=event=>{
     event.preventDefault()
-    if(socket.readyState!==1){mark(ui('formError'),'正在连接服务器，请稍后重试');return}
-    ui('enter').disabled=true
-    send('join',{name:ui('nickname').value,flag:new FormData(event.currentTarget).get('flag')})
+    if(event.currentTarget.inert||!openingStrategy)return
+    const flag=new FormData(event.currentTarget).get('flag')
+    if(!send('join',{name:ui('nickname').value,flag,...openingStrategy}))return joinStatus('正在连接服务器，请稍后重试')
+    joinStatus('',true)
   }
   ui('influence').onclick=()=>{
     hover=null

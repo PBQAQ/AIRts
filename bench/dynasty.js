@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {World} from '../sim/world.js'
-import {advanceLives,enlist,nextInLine,newEra} from '../sim/dynasty.js'
+import {advanceLives,login,nextInLine,newEra} from '../sim/dynasty.js'
 import {rules,standings,checkVictory} from '../sim/standings.js'
 import {publish} from '../sim/program.js'
 import {combat,march} from '../sim/combat.js'
@@ -57,11 +57,22 @@ assert.equal(first.history.length,1)
 assert.deepEqual(first.memory,{})
 publish(first,program)
 assert.equal(first.version,2)
-enlist(world,first,'auto')
-assert.ok(first.waiting>world.tick)
-enlist(world,first,'auto')
-assert.equal(first.waiting,undefined)
-enlist(world,first,'return')
+assert.equal(first.waiting,world.tick+rules.cooldown)
+const legacy=structuredClone(world.serialize())
+const former=legacy.teams[0]
+former.auto=false
+delete former.waiting
+delete former.lastSeenAt
+const upgraded=new World(legacy)
+assert.equal(former.waiting,first.waiting)
+assert.ok(Number.isFinite(former.lastSeenAt))
+assert.ok(!('auto' in former))
+await upgraded.step({},former.lastSeenAt+rules.offlineMs+1)
+assert.equal(former.waiting,undefined)
+assert.equal(former.history.length,1)
+assert.equal(reload(upgraded).teams[0].waiting,undefined)
+login(upgraded,former)
+assert.equal(former.waiting,first.waiting)
 nextInLine(world)
 assert.ok(first.eliminated)
 world.tick+=rules.cooldown
@@ -149,3 +160,51 @@ assert.equal(standings(migrated).overall.find(entry=>entry.id===1).allKills,18)
 assert.equal(migrated.teams[0].peak,migrated.teams[0].linked)
 assert.ok(walk[tile(migrated.teams[0].spawn)])
 console.log('保护、流亡复国、再起、跨局排名、统一中断、超时结算和旧档迁移通过')
+
+const session=new World({seed:717})
+const player=session.join({name:'玩家',flag:'青龙'})
+const bot=session.join({name:'常驻',flag:'白鹤'},true)
+publish(player,program)
+player.kills=4
+bot.lastSeenAt=0
+const deadline=player.lastSeenAt+24*60*60*1000
+let decisions=0
+const strategies={decide:async()=>{decisions++;return {}}}
+await session.step(strategies,deadline)
+assert.equal(decisions,1)
+assert.ok(!player.eliminated)
+session.projectiles.push({owner:player.id,id:bot.units[0].id,at:session.tick+5})
+await session.step(strategies,deadline+1)
+assert.equal(decisions,1)
+assert.ok(player.inactive&&player.eliminated)
+assert.equal(player.waiting,undefined)
+assert.equal(player.history[0].reason,'离线退场')
+assert.equal(player.linked,0)
+assert.equal(session.projectiles.length,0)
+assert.ok(!session.entities.some(item=>item.owner===player.id))
+assert.ok(!session.domain.owner.includes(player.id))
+assert.ok(!bot.eliminated)
+assert.deepEqual(standings(session).current,[bot.id])
+assert.equal(standings(session).overall.find(row=>row.id===player.id).allKills,4)
+const offline=reload(session)
+const absent=offline.teams[0]
+for(const era of [2,3]){
+  offline.tick=offline.era.start+rules.duration-1
+  await offline.step(strategies)
+  assert.equal(offline.era.number,era)
+  assert.equal(absent.life,1)
+  assert.equal(absent.career.games,1)
+  assert.equal(absent.career.kills,4)
+  assert.equal(absent.waiting,undefined)
+  assert.equal(offline.teams[1].life,era)
+}
+login(offline,absent)
+assert.equal(absent.waiting,offline.tick)
+nextInLine(offline)
+assert.ok(!absent.eliminated)
+assert.equal(absent.life,2)
+assert.equal(absent.key,player.key)
+assert.deepEqual(absent.program,program)
+await offline.step(strategies)
+assert.equal(decisions,2)
+console.log('连续离线超过 24 小时退场、跨局停战、重新登录自动起兵通过')

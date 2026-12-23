@@ -31,7 +31,7 @@ export function statistics(world,socket){
       structures:BUILDINGS.map(kind=>team.buildings.filter(item=>item.kind===kind).length),
       projects:team.buildings.filter(item=>item.left||item.queue).map(item=>[item.kind,item.left,item.queue]),
       mined:team.mined,kills:team.kills,trained:team.trained,eliminated:team.eliminated,
-      ...(team===socket.own&&{auto:team.auto,waiting:team.waiting??null,ready:(team.destroyedAt??-rules.cooldown)+rules.cooldown,
+      ...(team===socket.own&&{waiting:team.waiting??null,
         log:team.log.slice(0,4),runs:team.runs,failures:team.failures,
         lastTick:team.lastTick,kind:team.program?.kind,version:team.version,undo:team.versions.length>0,reason:team.last})}}
 }
@@ -140,7 +140,7 @@ export class Projection {
     this.pendingShots.length=0
     const changed=full||this.revision!==world.revision
     const roster=changed&&{
-      list:world.teams.map(team=>[team.id,team.name,team.spawn.x,team.spawn.z,team.bot,team.flag,team.eliminated]),
+      list:world.teams.filter(team=>!team.inactive).map(team=>[team.id,team.name,team.spawn.x,team.spawn.z,team.bot,team.flag,team.eliminated]),
       mines:world.mines.map(item=>[item.id,item.x,item.z,item.rich])
     }
     const team=socket.selected

@@ -12,7 +12,6 @@ export function resetArmy(team,tick){
   delete team.eliminatedBy
   delete team.destroyedAt
   delete team.waiting
-  delete team.autoQueued
 }
 
 export function deploy(world,team){
@@ -37,20 +36,32 @@ export function deploy(world,team){
   return true
 }
 
-export function enlist(world,team,action){
-  if(action==='auto'){
-    team.auto=!team.auto
-    if(!team.auto&&team.autoQueued){
-      delete team.waiting
-      delete team.autoQueued
-      world.record(team,'已取消自动起兵')
-    }
-    if(!team.eliminated||!team.auto)return
-  }else if(action!=='return'||!team.eliminated)return
-  if(team.waiting!=null)return
-  team.autoQueued=team.auto
+export function login(world,team,now=Date.now()){
+  team.lastSeenAt=now
+  if(!team.inactive)return
+  delete team.inactive
   team.waiting=Math.max(world.tick,(team.destroyedAt??-rules.cooldown)+rules.cooldown)
-  world.record(team,'已登记起兵，等待安全的出生地')
+  world.record(team,'已重新登录，等待自动起兵')
+  world.revision++
+}
+
+export function expirePlayers(world,now=Date.now()){
+  let changed=false
+  for(const team of world.teams){
+    if(team.bot||team.inactive||now-team.lastSeenAt<=rules.offlineMs)continue
+    if(!team.eliminated){
+      recordLife(world,team,'离线退场')
+      team.round.kills+=team.kills
+      resetArmy(team,world.tick)
+      world.projectiles=world.projectiles.filter(shot=>shot.owner!==team.id)
+    }
+    delete team.waiting
+    team.inactive=true
+    world.record(team,'离线超过 24 小时，已退出战局')
+    world.revision++
+    changed=true
+  }
+  return changed
 }
 
 function eliminate(world,team){
@@ -70,8 +81,8 @@ function eliminate(world,team){
   team.last=''
   for(const key of STOCK)team[key]=0
   world.projectiles=world.projectiles.filter(shot=>shot.owner!==team.id)
-  world.record(team,'势力灭亡，战绩已保留')
-  if(team.auto)enlist(world,team,'return')
+  team.waiting=world.tick+rules.cooldown
+  world.record(team,'势力灭亡，战绩已保留，冷却后自动起兵')
   world.revision++
   world.dirty=true
 }
@@ -143,11 +154,11 @@ export function newEra(world){
   for(const team of order){
     resetArmy(team,tick)
     team.round={entered:false,peak:0,kills:0}
-    team.waiting=tick
+    if(!team.inactive)team.waiting=tick
   }
   world.reindex()
   world.refresh()
-  for(const team of order)deploy(world,team)
+  for(const team of order)if(!team.inactive)deploy(world,team)
   world.scatterOre()
   world.revision++
 }
