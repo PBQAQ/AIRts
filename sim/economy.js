@@ -21,9 +21,25 @@ export function census(team){
   const storage=36+capacity*4
   return {used,free,capacity,income,wages,storage,upkeep:Math.ceil(team.population/2)}
 }
+function administration(team){
+  const roots=team.buildings.filter(item=>!item.left&&BLUEPRINT[item.kind].root)
+  const frontier=[]
+  let cost=Math.max(0,team.linked-60)/60
+  for(const item of team.buildings){
+    if(!item.connected||item.left)continue
+    if(item.kind==='town')cost+=2
+    if(!BLUEPRINT[item.kind].reach||BLUEPRINT[item.kind].root)continue
+    const distance=Math.sqrt(Math.min(...roots.map(root=>square(item,root))))
+    cost+=Math.max(0,distance-48)/72
+    frontier.push({item,distance})
+  }
+  team.maintenance=Math.floor(cost)
+  return frontier
+}
 function account(world,team){
   const gross={food:0,wood:0,stone:0,ore:0,coin:0}
   const {capacity,upkeep,income,wages,storage}=census(team)
+  const frontier=administration(team)
   gross.coin=income
   for(const item of team.buildings){
     const resource=BLUEPRINT[item.kind].resource
@@ -35,10 +51,18 @@ function account(world,team){
   team.mined+=gross.ore
   world.stats.food+=gross.food
   world.stats.ore+=gross.ore
-  team.flow={...gross,food:gross.food-upkeep,coin:income-wages}
+  team.flow={...gross,food:gross.food-upkeep,coin:income-wages-team.maintenance}
   for(const key of STOCK)team[key]=Math.min(key==='food'?storage:9999,team[key]+team.flow[key])
   team.hunger=team.food<0?team.hunger+1:0
   team.debt=team.coin<0
+  team.arrears=team.debt&&team.maintenance?team.arrears+1:0
+  if(team.arrears>=6&&frontier.length){
+    const {item}=frontier.sort((first,last)=>last.distance-first.distance)[0]
+    team.buildings=team.buildings.filter(other=>other!==item)
+    world.abandon(item)
+    team.arrears=0
+    world.record(team,'连续欠费，边疆的'+TITLES[item.kind]+'已失守')
+  }
   team.food=Math.max(0,team.food)
   team.coin=Math.max(0,team.coin)
   if(!team.hunger&&team.population<capacity)team.population=Math.min(capacity,team.population+3)
@@ -68,6 +92,7 @@ function construct(world,team,plan){
       spend(team,spec.cost)
       team.buildings.push(project)
       world.buildings.push(project)
+      world.occupiedSites?.add(tile(project))
       team.siteCache=null
     }
   }
@@ -146,6 +171,7 @@ function train(world,team,plan){
 export function economy(world,team,plan){
   for(const unit of team.units)unit.task=0
   construct(world,team,plan)
+  if(team.exileUntil)return
   production(world,team,plan)
   train(world,team,plan)
 }

@@ -1,11 +1,13 @@
 import * as Three from 'three'
 import {Influence,standard,emblem} from './influence.js'
 import {tile,terrain} from '../atlas.js'
-import {TYPES,BUILDINGS,colorFor} from '../common.js'
+import {TYPES,BUILDINGS,colorFor,STEP} from '../common.js'
 import {building,soldier,ore} from './geometry.js'
 import {Landscape} from './terrain.js'
 import {Scenery,Ink} from './scenery.js'
 import {Motion} from './motion.js'
+import {Locomotion} from './locomotion.js'
+import {armyMaterials,drawSoldier} from './soldiers.js'
 import {CampLife} from './camps.js'
 import {residentModels,residentModel} from './residents.js'
 
@@ -53,13 +55,32 @@ export class Scene {
       `)
       shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>','#include <color_vertex>\nif(color.b<.97){vColor.rgb=color.rgb;}')
     }
+    const fading=new Three.MeshLambertMaterial({vertexColors:true,transparent:true,depthWrite:false})
+    const shadow=new Three.MeshDepthMaterial({depthPacking:Three.RGBADepthPacking})
+    const fadeShader=shader=>{
+      this.material.onBeforeCompile(shader)
+      shader.vertexShader='attribute float presence; varying float fade;\n'+shader.vertexShader
+        .replace('#include <uv_vertex>','#include <uv_vertex>\nfade=presence;')
+      shader.fragmentShader='varying float fade;\n'+shader.fragmentShader
+        .replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.a*=fade;')
+        .replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
+          #ifdef DEPTH_PACKING
+            if(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))>fade)discard;
+          #endif`)
+    }
+    fading.onBeforeCompile=shadow.onBeforeCompile=fadeShader
+    const army=armyMaterials()
     this.models={}
     for(const kind of [...TYPES,...BUILDINGS,'site','ripe','ore',...residentModels]){
       const resident=residentModels.includes(kind)
       const unit=resident||TYPES.includes(kind)
       const geometry=resident?residentModel(kind):kind==='ore'?ore():unit?soldier(kind):building(kind)
-      const mesh=new Three.InstancedMesh(geometry,unit?this.material:this.motion.buildings,resident?256:kind==='ore'?2048:8192)
-      if(unit)geometry.setAttribute('stridePhase',new Three.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count),1).setUsage(Three.DynamicDrawUsage))
+      const mesh=new Three.InstancedMesh(geometry,resident?this.material:unit?army.material:this.motion.buildings,resident?256:kind==='ore'?2048:8192)
+      if(resident)geometry.setAttribute('stridePhase',new Three.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count),1).setUsage(Three.DynamicDrawUsage))
+      else if(unit){
+        geometry.setAttribute('pose',new Three.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count*4),4).setUsage(Three.DynamicDrawUsage))
+        mesh.customDepthMaterial=army.depth
+      }
       else mesh.customDepthMaterial=this.motion.depth
       mesh.frustumCulled=false
       mesh.instanceMatrix.setUsage(Three.DynamicDrawUsage)
@@ -68,6 +89,17 @@ export class Scene {
       mesh.count=0
       this.models[kind]=mesh
       this.scene.add(mesh)
+      if(resident){
+        const transition=new Three.InstancedMesh(geometry.clone(),fading,mesh.instanceMatrix.count)
+        transition.geometry.setAttribute('presence',new Three.InstancedBufferAttribute(new Float32Array(transition.instanceMatrix.count),1).setUsage(Three.DynamicDrawUsage))
+        transition.frustumCulled=false
+        transition.customDepthMaterial=shadow
+        transition.castShadow=transition.receiveShadow=true
+        transition.instanceMatrix.setUsage(Three.DynamicDrawUsage)
+        transition.count=0
+        this.models[kind+'Fade']=transition
+        this.scene.add(transition)
+      }
     }
     this.colors=new Map()
     this.matrix=new Three.Matrix4()
@@ -86,7 +118,7 @@ export class Scene {
     this.entities=[]
     this.mines=[]
     this.beams=[]
-    this.packetInterval=100
+    this.locomotion=new Locomotion()
     this.center=new Three.Vector3(510,0,368)
     this.reset()
     this.resize()
@@ -129,12 +161,10 @@ export class Scene {
   reset(){
     this.wide=true
     this.center.set(510,0,368)
-    this.angle=0
-    this.pitch=0
-    this.span=Math.max(850,1100/(innerWidth/innerHeight))
+    const width=innerWidth>650?Math.max(1100,980*innerWidth/(innerWidth-230)):1100
+    this.span=Math.max(850,width*innerHeight/innerWidth)
   }
   go(point,span=98){
-    if(this.wide)this.angle=-.36
     this.wide=false
     this.center.set(point.x,0,point.z)
     this.span=span
@@ -142,13 +172,11 @@ export class Scene {
   updateCamera(){
     const close=1-Three.MathUtils.smoothstep(Math.log(this.span),Math.log(38),Math.log(780))
     const fov=30+12*close,half=Three.MathUtils.degToRad(fov/2)
-    const base=.085+.86*close
-    this.pitch=Three.MathUtils.clamp(this.pitch,.035-base,1.4-half-base)
-    const tilt=base+this.pitch
+    const tilt=.085+.86*close
     const distance=this.span/(2*Math.tan(half))
     this.center.y=this.land.height(this.center.x,this.center.z)
     Object.assign(this.camera,{fov,aspect:this.aspect,near:distance*.025,far:distance*10})
-    this.camera.position.set(Math.sin(this.angle)*Math.sin(tilt),Math.cos(tilt),Math.cos(this.angle)*Math.sin(tilt)).multiplyScalar(distance).add(this.center)
+    this.camera.position.set(0,Math.cos(tilt),Math.sin(tilt)).multiplyScalar(distance).add(this.center)
     const eye=this.camera.position
     eye.y=Math.max(eye.y,this.land.height(eye.x,eye.z)+11)
     this.camera.lookAt(this.center)
@@ -193,7 +221,7 @@ export class Scene {
   zoom(factor,left=innerWidth/2,top=innerHeight/2){
     this.wide=false
     const anchor=this.screen(left,top)
-    this.span=Math.max(22,Math.min(Math.max(925,1120/this.aspect),this.span*factor))
+    this.span=Math.max(22,Math.min(Math.max(925,1120/this.aspect,this.span),this.span*factor))
     this.updateCamera()
     this.pan(anchor,left,top)
   }
@@ -204,8 +232,9 @@ export class Scene {
     return {x:Math.round((west+east)/2),z:Math.round((north+south)/2),
       width:Math.ceil(east-west),height:Math.ceil(south-north)}
   }
-  diff({capacity,remove,add,update,shots}){
+  diff({capacity,remove,add,update,shots,tick}){
     if(capacity){this.clearReplication();this.entities=Array(capacity)}
+    this.tick=tick
     for(const slot of remove)this.entities[slot]=null
     for(const [slot,id,owner,kind,hp,flags] of add)this.entities[slot]={slot,id,owner,kind,hp,flags}
     for(let index=0;index<update.length;index+=3){
@@ -214,25 +243,36 @@ export class Scene {
     }
     for(let index=0;index<shots.length;index+=2){
       const start=this.entities[shots[index]],end=this.entities[shots[index+1]]
-      if(start&&end)this.beams.push({start,end,from:performance.now(),expires:performance.now()+(start.kind==='siege'?720:285)})
+      if(start&&end){
+        const from=tick*STEP
+        const beam={start,end,from,until:from+(start.kind==='siege'?720:285),expires:0}
+        this.beams.push(beam)
+      }
     }
   }
   clearReplication(){
     this.entities=[]
-    this.campLife=new CampLife()
     this.campFocus=null
     this.beams=[]
-    this.stamp=0
+    this.locomotion=new Locomotion()
   }
-  upload(positions,interval=100){
-    this.stamp=performance.now()
-    this.packetInterval=interval
-    for(const item of this.entities){
-      if(!item)continue
-      const east=positions[item.slot*2]/32,south=positions[item.slot*2+1]/32
-      item.fromX=item.toX??east;item.fromZ=item.toZ??south
-      item.toX=east;item.toZ=south
+  upload(positions,now){
+    this.locomotion.push(this.tick,positions,this.entities,now)
+  }
+  advanceCombat(now){
+    const time=this.locomotion.time
+    let count=0
+    for(const beam of this.beams){
+      const {start,end,from,until}=beam
+      if(until<=time||this.entities[start.slot]!==start||this.entities[end.slot]!==end){
+        if(start.attack===beam)start.attack=null
+        continue
+      }
+      if(time>=from-200)start.attack=beam
+      if(time>=from)beam.expires=now+until-time
+      this.beams[count++]=beam
     }
+    this.beams.length=count
   }
   pick(left,top){
     if(this.overview){
@@ -268,8 +308,8 @@ export class Scene {
     if(!owner&&!this.influence.resources)return null
     return {x:point.x,z:point.z,kind:'tile',owner}
   }
-  draw(kind,east,south,scale,owner,bounce=0,heading=0,stridePhase=0){
-    const mesh=this.models[kind]
+  draw(kind,east,south,scale,owner,bounce=0,heading=0,stridePhase=0,opacity=1){
+    const mesh=this.models[opacity<1?kind+'Fade':kind]
     if(mesh.count>=mesh.instanceMatrix.count)return
     if(!this.colors.has(owner))this.colors.set(owner,new Three.Color(owner?colorFor(owner):'#ffffff'))
     this.matrix.makeScale(scale,scale,scale)
@@ -278,6 +318,7 @@ export class Scene {
     mesh.setMatrixAt(mesh.count,this.matrix)
     const stride=mesh.geometry.attributes.stridePhase
     if(stride)stride.array[mesh.count]=stridePhase
+    if(opacity<1)mesh.geometry.attributes.presence.array[mesh.count]=opacity
     mesh.setColorAt(mesh.count++,this.colors.get(owner))
   }
   render(now,selected){
@@ -291,12 +332,13 @@ export class Scene {
     for(const badge of this.emblems.values())badge.visible=false
     const structures=[]
     for(const mesh of Object.values(this.models))mesh.count=0
-    const factor=Math.max(0,Math.min(1,(now-this.stamp)/this.packetInterval))
+    this.locomotion.advance(now)
+    this.advanceCombat(now)
     const armySize=Math.max(1,Math.min(3.8,this.span/175))
     for(const item of this.entities){
       if(item?.toX==null)continue
-      item.x=item.fromX+(item.toX-item.fromX)*factor
-      item.z=item.fromZ+(item.toZ-item.fromZ)*factor
+      const building=BUILDINGS.includes(item.kind)
+      if(!building)this.locomotion.sample(item)
       if(this.overview){
         const badge=this.emblems.get(item.owner)
         if(badge&&!(item.flags&1)&&(item.kind==='hq'||item.kind==='town'&&!badge.visible)){
@@ -318,14 +360,11 @@ export class Scene {
           banner.visible=true
         }
       }
-      const moving=item.toX!==item.fromX||item.toZ!==item.fromZ
-      if(BUILDINGS.includes(item.kind)){
+      if(building){
         structures.push(item)
         this.draw(kind,item.x,item.z,1,item.owner)
       }else{
-        if(moving)item.heading=Math.atan2(item.toX-item.fromX,item.toZ-item.fromZ)
-        const phase=moving?Math.sin(now*.016+item.id):0
-        this.draw(kind,item.x,item.z,armySize,item.owner,Math.abs(phase)*.069,item.heading,phase)
+        drawSoldier(this,item,armySize,now)
       }
     }
     if(!this.overview){
@@ -339,11 +378,12 @@ export class Scene {
       mesh.instanceMatrix.clearUpdateRanges()
       mesh.instanceMatrix.addUpdateRange(0,mesh.count*16)
       mesh.instanceMatrix.needsUpdate=true
-      const stridePhase=mesh.geometry.attributes.stridePhase
-      if(stridePhase){
-        stridePhase.clearUpdateRanges()
-        stridePhase.addUpdateRange(0,mesh.count)
-        stridePhase.needsUpdate=true
+      const {stridePhase,presence,pose}=mesh.geometry.attributes
+      for(const attribute of [stridePhase,presence,pose]){
+        if(!attribute)continue
+        attribute.clearUpdateRanges()
+        attribute.addUpdateRange(0,mesh.count*attribute.itemSize)
+        attribute.needsUpdate=true
       }
       mesh.instanceColor.clearUpdateRanges()
       mesh.instanceColor.addUpdateRange(0,mesh.count*3)
@@ -351,17 +391,23 @@ export class Scene {
     }
     this.ring.visible=!!selected&&selected.x!=null
     if(this.ring.visible)this.ring.position.set(selected.x,this.land.height(selected.x,selected.z)+.48,selected.z)
-    this.beams=this.beams.filter(beam=>beam.expires>now)
     let offset=0
-    for(const {start,end,from,expires} of this.beams){
-      if(start.x==null||end.x==null||offset+6>this.lines.length)continue
-      const phase=Math.min(1,Math.max(0,(now-from)/(expires-from)))
-      const shot=progress=>[start.x+(end.x-start.x)*progress,
-        (this.land.height(start.x,start.z)+(BUILDINGS.includes(start.kind)?6:2))*(1-progress)+
-        (this.land.height(end.x,end.z)+1)*progress+Math.sin(progress*Math.PI)*(start.kind==='siege'?6:1.4),
-        start.z+(end.z-start.z)*progress]
-      this.lines.set([...shot(Math.max(0,phase-.32)),...shot(phase)],offset)
-      offset+=6
+    for(const beam of this.beams){
+      const {start,end,from,until}=beam
+      if(this.locomotion.time<from||offset+6>this.lines.length)continue
+      if(beam.east==null){
+        beam.east=start.x
+        beam.south=start.z
+        beam.height=this.land.height(start.x,start.z)+(BUILDINGS.includes(start.kind)?6:start.kind==='siege'?3:1.5)
+      }
+      const phase=(this.locomotion.time-from)/(until-from)
+      const height=this.land.height(end.x,end.z)+1
+      for(let tip=0;tip<2;tip++){
+        const progress=tip?phase:Math.max(0,phase-.32)
+        this.lines[offset++]=beam.east+(end.x-beam.east)*progress
+        this.lines[offset++]=beam.height+(height-beam.height)*progress+Math.sin(progress*Math.PI)*(start.kind==='siege'?6:1.4)
+        this.lines[offset++]=beam.south+(end.z-beam.south)*progress
+      }
     }
     this.lineGeometry.setDrawRange(0,offset/3)
     this.lineGeometry.attributes.position.needsUpdate=true

@@ -10,7 +10,8 @@
     "start": "node build.js && node server.js",
     "build": "node build.js",
     "bench": "node bench/server.js",
-    "test": "node bench/camps.js && node bench/reconnect.js",
+    "bench:cpu": "node bench/cpu.js",
+    "test": "node bench/locomotion.js && node bench/camps.js && node bench/dynasty.js && node bench/simulation.js && node bench/reconnect.js",
     "battle": "node build.js && node server.js --arena",
     "dev": "node build.js && node --watch server.js"
   },

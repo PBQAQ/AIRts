@@ -1,5 +1,5 @@
 import * as Three from 'three'
-import {inside,islands,rivers,keyOf} from '../land.js'
+import {inside,islands,islets,rivers,keyOf} from '../land.js'
 import {terrain} from '../atlas.js'
 
 const cell=2, columns=512, rows=376, stride=columns+1
@@ -17,18 +17,6 @@ function noise(east,south,size){
   const top=hash(column,row)*(1-across)+hash(column+1,row)*across
   const bottom=hash(column,row+1)*(1-across)+hash(column+1,row+1)*across
   return top*(1-along)+bottom*along
-}
-
-function islandAt(east,south){
-  if(south<534)return false
-  return islands.some(region=>{
-    let within=false
-    for(let index=0,last=region.length-1;index<region.length;last=index++){
-      const [left,top]=region[index],[right,bottom]=region[last]
-      if((top>south)!==(bottom>south)&&east<(right-left)*(south-top)/(bottom-top)+left)within=!within
-    }
-    return within
-  })
 }
 
 function watercourses(){
@@ -94,12 +82,28 @@ export class Landscape {
     for(let row=0;row<rows;row++)for(let column=0;column<columns;column++){
       const east=column*cell+1,south=row*cell+1
       const worldTile=inside(Math.floor(east/8)*8+4,Math.floor(south/8)*8+4)
-      this.land[row*stride+column]=Number(worldTile||inside(east,south)||islandAt(east,south))
+      const island=south>=534&&islands.some(region=>inside(east,south,region))
+      this.land[row*stride+column]=Number(worldTile||inside(east,south)||island)
+    }
+    for(const [,east,south,radius] of islets){
+      for(let row=Math.floor((south-radius)/cell);row*cell<south+radius;row++){
+        for(let column=Math.floor((east-radius)/cell);column*cell<east+radius;column++){
+          if((column*cell+1-east)**2+(row*cell+1-south)**2>radius**2+1)continue
+          const index=row*stride+column
+          this.land[index]=1
+          for(const offset of [0,1,stride,stride+1])this.heights[index+offset]=1.6
+        }
+      }
     }
     for(let row=1;row<rows;row++)for(let column=1;column<columns;column++){
       const index=row*stride+column
       const adjacent=this.land[index]+this.land[index-1]+this.land[index-stride]+this.land[index-stride-1]
       if(!adjacent)continue
+      if(adjacent!==4)this.coast[index]=1
+      if(this.heights[index]){
+        if(adjacent===4)this.heights[index]+=1.4
+        continue
+      }
       const east=column*cell,south=row*cell
       const plateau=clamp((490-east)/240)*clamp((south-220)/110)
       const ridges=1-Math.abs(noise(east,south,41)*2-1)
@@ -109,7 +113,6 @@ export class Landscape {
       const form=terrain[keyOf(east,south)]
       const height=3+hills+range+(form==='mountain'?5:form==='hill'?1.4:0)
       this.heights[index]=height*.52+Math.floor(height/2)*.96-.86*clamp(1-this.river[index]/4.6)
-      if(adjacent!==4)this.coast[index]=1
     }
     for(let pass=0;pass<2;pass++){
       const input=this.heights.slice()

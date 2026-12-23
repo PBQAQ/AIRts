@@ -74,7 +74,7 @@ class Client {
   }
 }
 try{
-  await seedWorld(world,strategies)
+  await seedWorld(world)
   const spectator=new Client(null),player=new Client(world.teams[0])
   const clients=[spectator,player]
   for(let tick=0;tick<warmup+length;tick++){

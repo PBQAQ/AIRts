@@ -3,6 +3,7 @@ import {encodeFrame} from '../replication.js'
 import {TYPES,BUILDINGS,STOCK} from '../common.js'
 import {census} from './economy.js'
 import {size} from '../atlas.js'
+import {rules} from './standings.js'
 
 function flagsFor(item){
   return (item.left?1:0)|(item.queue?2:0)|(item.staffed?4:0)|(item.offline?8:0)|
@@ -16,9 +17,12 @@ export function send(socket,type,payload={}){
 export function statistics(world,socket){
   const team=socket.own&&!socket.own.eliminated?socket.own:socket.selected
   return {type:'stats',tick:world.tick,totals:world.stats,players:world.teams.filter(team=>!team.eliminated).length,
+    era:world.era.number,ends:world.era.start+rules.duration,leader:world.era.leader,
+    victory:world.era.leader?world.era.since+rules.hold:0,previous:world.results[0]??null,
     count:world.entities.length-world.buildings.length,buildings:world.buildings.length,
     battle:world.battle??null,
     focus:team&&{id:team.id,spawn:team.spawn,ore:team.ore,food:team.food,power:team.power,
+      life:team.life,exile:team.exileUntil??0,shield:team.shieldUntil,maintenance:team.maintenance??0,
       stock:STOCK.map(key=>team[key]),flow:team.flow,population:{...census({...team}),total:team.population},
       hunger:team.hunger,debt:team.debt,area:team.area,linked:team.linked,
       details:team.buildings.map(item=>[item.id,item.output,item.zone,item.training]),
@@ -27,8 +31,84 @@ export function statistics(world,socket){
       structures:BUILDINGS.map(kind=>team.buildings.filter(item=>item.kind===kind).length),
       projects:team.buildings.filter(item=>item.left||item.queue).map(item=>[item.kind,item.left,item.queue]),
       mined:team.mined,kills:team.kills,trained:team.trained,eliminated:team.eliminated,
-      ...(team===socket.own&&{log:team.log.slice(0,4),runs:team.runs,failures:team.failures,
+      ...(team===socket.own&&{auto:team.auto,waiting:team.waiting??null,ready:(team.destroyedAt??-rules.cooldown)+rules.cooldown,
+        log:team.log.slice(0,4),runs:team.runs,failures:team.failures,
         lastTick:team.lastTick,kind:team.program?.kind,version:team.version,undo:team.versions.length>0,reason:team.last})}}
+}
+
+const snapshots=new WeakMap()
+
+function snapshot(world){
+  const last=snapshots.get(world)
+  if(last?.tick===world.tick)return last
+  const available=last?.available??[]
+  const capacity=Math.max(last?.capacity??128,Math.ceil(world.entities.length/128)*128)
+  for(let slot=capacity-1;slot>=(last?.capacity??0);slot--)available.push(slot)
+  if(last)for(const [id,entry] of last.map){
+    if(!world.byId.get(id)?.hp)available.push(entry.slot)
+  }
+  const map=new Map(),coords=new Uint16Array(capacity*2)
+  if(last)coords.set(last.coords)
+  for(const item of world.entities){
+    if(!item.hp)continue
+    const slot=last?.map.get(item.id)?.slot??available.pop()
+    map.set(item.id,{slot,owner:item.owner,kind:item.kind,hp:item.hp,flags:flagsFor(item)})
+    coords[slot*2]=Math.round(item.x*32)
+    coords[slot*2+1]=Math.round(item.z*32)
+  }
+  const {version,owner,supplied}=world.domain
+  let land=last?.land
+  if(!land||last.version!==version){
+    land=new Int32Array(size)
+    for(let key=0;key<size;key++)land[key]=supplied[key]?owner[key]:-owner[key]
+  }
+  const current={tick:world.tick,map,coords,available,capacity,land,version,deltas:new Map()}
+  snapshots.set(world,current)
+  return current
+}
+
+function changes(current,previous){
+  const key=previous?.tick??-1
+  let delta=current.deltas.get(key)
+  if(delta)return delta
+  const add=[],remove=[],update=[],land=[]
+  if(previous)for(const [id,entry] of previous.map){
+    if(!current.map.has(id))remove.push(entry.slot)
+  }
+  for(const [id,{slot,owner,kind,hp,flags}] of current.map){
+    const before=previous?.map.get(id)
+    if(!before||before.owner!==owner)add.push([slot,id,owner,kind,hp,flags])
+    else if(before.hp!==hp||before.flags!==flags)update.push(slot,hp,flags)
+  }
+  if(previous?.land!==current.land){
+    for(let index=0;index<size;index++){
+      const value=current.land[index]
+      if(value!==(previous?.land[index]??0))land.push(index,value)
+    }
+  }
+  delta={add,remove,update,land,streams:new Map()}
+  current.deltas.set(key,delta)
+  return delta
+}
+
+function positionsFor(current,delta,previous,older,sequence){
+  const key=older?.tick??-1
+  let encoded=delta.streams.get(key)
+  if(!encoded){
+    const writer=new PositionStream(current.capacity)
+    if(previous){
+      writer.last.set(previous.coords)
+      writer.older.set(older.coords)
+      writer.seq=sequence-1
+    }
+    const positions=writer.encode(current.coords,current.tick)
+    const header=new DataView(positions)
+    encoded={positions,header,snap:header.getUint32(8,true)===0xffffffff}
+    delta.streams.set(key,encoded)
+  }
+  encoded.header.setUint32(4,sequence,true)
+  if(!encoded.snap)encoded.header.setUint32(8,sequence-1,true)
+  return encoded
 }
 
 export class Projection {
@@ -36,73 +116,28 @@ export class Projection {
   constructor(){
     this.reset()
   }
+  get map(){return this.previous?.map}
   reset(){
-    this.map=new Map()
-    this.available=[]
-    this.capacity=0
     this.epoch++
-    this.writer=new PositionStream(0)
-    this.coords=new Uint16Array(0)
-    this.land=new Int32Array(size)
-    this.landVersion=null
+    this.sequence=0
+    this.previous=this.older=null
     this.revision=null
     this.lastStats=null
     this.pendingShots=[]
   }
-  grow(count){
-    const capacity=Math.ceil(count/128)*128
-    const coords=new Uint16Array(capacity*2)
-    coords.set(this.coords)
-    this.coords=coords
-    this.writer.grow(capacity)
-    for(let slot=capacity-1;slot>=this.capacity;slot--)this.available.push(slot)
-    this.capacity=capacity
-  }
   frame(world,socket){
-    const full=!this.capacity
+    const full=!this.previous
     for(const shot of world.shots)this.pendingShots.push(shot)
     if(!full&&!socket.refresh&&world.tick%2!==0)return
-    const selected=world.entities.filter(item=>item.hp)
-    if(full||selected.length>this.capacity)this.grow(Math.max(1,selected.length))
-    const alive=new Set(selected.map(item=>item.id))
-    const add=[],remove=[],update=[],shots=[]
-    for(const [id,entry] of this.map){
-      if(alive.has(id))continue
-      remove.push(entry.slot)
-      this.available.push(entry.slot)
-      this.map.delete(id)
-    }
-    for(const item of selected){
-      const flags=flagsFor(item)
-      let entry=this.map.get(item.id)
-      if(!entry||entry.owner!==item.owner){
-        const slot=entry?.slot??this.available.pop()
-        entry={slot,hp:item.hp,flags,owner:item.owner}
-        this.map.set(item.id,entry)
-        add.push([slot,item.id,item.owner,item.kind,item.hp,flags])
-      }else if(entry.hp!==item.hp||entry.flags!==flags){
-        entry.hp=item.hp
-        entry.flags=flags
-        update.push(entry.slot,item.hp,flags)
-      }
-      this.coords[entry.slot*2]=Math.round(item.x*32)
-      this.coords[entry.slot*2+1]=Math.round(item.z*32)
-    }
+    const current=snapshot(world)
+    const delta=changes(current,this.previous)
+    const encoded=positionsFor(current,delta,this.previous,this.older,this.sequence++)
+    const shots=[]
     for(const [from,to] of this.pendingShots){
-      if(alive.has(from)&&alive.has(to))shots.push(this.map.get(from).slot,this.map.get(to).slot)
+      const source=current.map.get(from),target=current.map.get(to)
+      if(source&&target)shots.push(source.slot,target.slot)
     }
-    this.pendingShots=[]
-    const land=[]
-    if(full||this.landVersion!==world.domain.version){
-      for(let key=0;key<size;key++){
-        const owner=world.domain.owner[key]
-        const value=world.domain.supplied[key]?owner:-owner
-        if(this.land[key]===value)continue
-        land.push(key,value)
-        this.land[key]=value
-      }
-      this.landVersion=world.domain.version
-    }
+    this.pendingShots.length=0
     const changed=full||this.revision!==world.revision
     const roster=changed&&{
       list:world.teams.map(team=>[team.id,team.name,team.spawn.x,team.spawn.z,team.bot,team.flag,team.eliminated]),
@@ -110,13 +145,14 @@ export class Projection {
     }
     const team=socket.selected
     const focus=(changed||socket.refresh)&&{id:team?.id??0,own:socket.own?.id??0,spawn:team?.spawn,
-      editable:!!team&&team===socket.own&&!team.eliminated}
+      life:team?.life,editable:!!team&&team===socket.own}
     const refresh=focus||Math.floor(world.tick/5)!==Math.floor(this.lastStats.tick/5)
     const stats=refresh?JSON.parse(JSON.stringify(statistics(world,socket))):null
-    const positions=this.writer.encode(this.coords,world.tick)
     socket.send(encodeFrame({epoch:this.epoch,full,roster,focus,previous:this.lastStats,
-      stats,land,add,remove,update,shots,positions}))
+      stats,...delta,shots,positions:encoded.positions}))
     if(stats)this.lastStats=stats
+    this.older=encoded.snap?current:this.previous
+    this.previous=current
     this.revision=world.revision
     socket.refresh=false
   }

@@ -1,6 +1,19 @@
 import {BLUEPRINT,STATS,square} from '../common.js'
 import {tile,size,terrain,centers,walk,adjacent,nearby,yieldTable} from '../atlas.js'
 
+const neighborhoods=new Map()
+function around(point,radius){
+  const key=tile(point)
+  if(centers[key]?.x!==point.x||centers[key].z!==point.z)return nearby(point,radius)
+  const index=key+radius*size
+  let result=neighborhoods.get(index)
+  if(!result){
+    result=nearby(point,radius)
+    neighborhoods.set(index,result)
+  }
+  return result
+}
+
 function power(team){
   const nodes=team.buildings.filter(item=>!item.left&&(BLUEPRINT[item.kind].power||BLUEPRINT[item.kind].reach))
   const pending=new Set(nodes)
@@ -37,6 +50,7 @@ export class Domain {
   owner=new Uint16Array(size)
   supplied=new Uint8Array(size)
   claims=new Uint16Array(size)
+  score=new Float32Array(size)
   veins=new Set()
   used=new Set()
   version=0
@@ -45,7 +59,8 @@ export class Domain {
     this.supplied.fill(0)
     this.used.clear()
     this.veins=new Set(world.mines.map(tile))
-    const score=new Float32Array(size)
+    const score=this.score
+    score.fill(0)
     const pressure=new Map()
     for(const team of world.teams){
       team.domain=new Set()
@@ -53,7 +68,7 @@ export class Domain {
       for(const item of team.buildings){
         const reach=BLUEPRINT[item.kind].reach
         if(!reach||item.left||item.abandoned)continue
-        for(const key of nearby(item,reach)){
+        for(const key of around(item,reach)){
           const value=1-square(centers[key],item)/reach**2
           if(value<=score[key])continue
           score[key]=value
@@ -70,7 +85,10 @@ export class Domain {
     for(const [key,owner] of pressure){
       if(owner&&score[key]<.95)this.owner[key]=owner
     }
-    for(const [key,id] of this.owner.entries())if(id)world.teams[id-1].domain.add(key)
+    for(let key=0;key<size;key++){
+      const id=this.owner[key]
+      if(id)world.teams[id-1].domain.add(key)
+    }
     for(const team of world.teams){
       const queue=[]
       for(const item of team.buildings){
@@ -88,7 +106,7 @@ export class Domain {
         }
       }
       for(const key of team.domain){
-        if(!walk[key]&&nearby(centers[key],9).some(other=>this.connected(team,other)))this.supplied[key]=1
+        if(!walk[key]&&around(centers[key],9).some(other=>this.connected(team,other)))this.supplied[key]=1
       }
       team.area=0
       team.linked=0
@@ -117,6 +135,11 @@ export class Domain {
     this.version++
   }
   connected(team,key){return this.claims[key]===team.id&&this.owner[key]===team.id&&!!this.supplied[key]}
+  controlled(team){
+    let count=0
+    for(const key of team.domain)if(walk[key]&&this.connected(team,key))count++
+    return count
+  }
   yieldAt(world,team,point,reserve=false){
     let total=0
     if(point.kind==='depot'){
@@ -129,7 +152,7 @@ export class Domain {
     }else{
       const table=yieldTable[point.kind]
       if(!table)return 0
-      for(const key of nearby(point,point.kind==='watermill'?9:17)){
+      for(const key of around(point,point.kind==='watermill'?9:17)){
         const value=table[terrain[key]]
         if(!value||!this.connected(team,key)||this.used.has(key)||this.veins.has(key))continue
         total+=value
@@ -141,6 +164,7 @@ export class Domain {
   }
   legal(team,point){
     const key=tile(point)
+    if(team.exileUntil)return point.kind==='town'&&!this.claims[key]&&!this.owner[key]
     return this.connected(team,key)||(point.kind==='outpost'&&team.border.has(key))
   }
 }

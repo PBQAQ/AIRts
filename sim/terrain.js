@@ -8,26 +8,37 @@ const sites=centers.filter((point,index)=>{
   return tiles.length>=32&&tiles.filter(key=>terrain[key]==='forest').length>=4&&
     tiles.filter(key=>['plain','fertile'].includes(terrain[key])).length>=10&&tiles.filter(key=>terrain[key]==='hill').length>=3
 })
-export function randomHome(random,teams,mines,owner){
-  for(let tries=0;tries<6000;tries++){
-    const home=sites[Math.floor(random()*sites.length)]
-    const gap=tries<1000?88:tries<3000?70:54
-    if(owner[tile(home)]||teams.some(team=>!team.eliminated&&(square(home,team.spawn)<gap*gap||team.buildings.some(item=>square(item,home)<40**2))))continue
-    if(mines.some(mine=>square(home,mine)<16**2))continue
-    return {...home}
+export function randomHome(world,first){
+  const start=Math.floor(world.random()*sites.length)
+  const {owner,claims}=world.domain
+  const active=world.teams.filter(team=>!team.eliminated)
+  const minerals=new Set(world.mines.map(tile))
+  const busy=new Set(world.buildings.map(tile))
+  for(let index=0;index<sites.length;index++){
+    const home=sites[(start+index)%sites.length]
+    if(owner[tile(home)]||claims[tile(home)]||minerals.has(tile(home)))continue
+    if(active.some(team=>square(home,team.spawn)<72**2))continue
+    let danger=false
+    world.grid.visit(home,55,item=>{if(item.owner)danger=true})
+    if(danger||nearby(home,30).some(key=>owner[key]||claims[key]||busy.has(key)))continue
+    const options=nearby(home,18).filter(key=>walk[key]&&terrain[key]!=='bridge'&&square(centers[key],home)>81)
+    if(options.some(key=>minerals.has(key)))return {home:{...home}}
+    if(first&&options.length)return {home:{...home},mine:centers[options[Math.floor(world.random()*options.length)]]}
   }
-  throw Error('大陆没有足够的出生空间')
+  return null
 }
 export const onLand=occupied
 export class Routes {
   cache=new Map()
   blocks=new Map()
+  gateOwners=new Set()
   reset(buildings){
     const walls=buildings.filter(item=>!item.left&&BLUEPRINT[item.kind].barrier)
-    const signature=walls.map(item=>item.id).join(',')
+    const signature=walls.map(item=>item.kind==='gate'?item.id+'@'+item.owner:item.id).join(',')
     if(signature===this.signature)return
     this.signature=signature
     this.blocks=new Map(walls.map(item=>[tile(item),item]))
+    this.gateOwners=new Set(walls.filter(item=>item.kind==='gate').map(item=>item.owner))
     this.cache.clear()
   }
   blocked(index,owner){
@@ -42,34 +53,38 @@ export class Routes {
     const side=Math.sign(delta)
     return !this.blocked(first+side*columns,owner)&&!this.blocked(last-side*columns,owner)
   }
-  field(goal,owner){
+  field(goal,owner,origin){
     const target=tile(goal)
     if(!walk[target])return null
+    if(!this.gateOwners.has(owner))owner=0
     const cacheKey=owner*size+target
-    if(this.cache.has(cacheKey))return this.cache.get(cacheKey)
-    const next=new Uint16Array(size)
-    const queue=new Uint16Array(size)
-    next[target]=target
-    queue[0]=target
-    let head=0,tail=1
-    while(head<tail){
-      const current=queue[head++]
+    let route=this.cache.get(cacheKey)
+    if(!route){
+      if(this.cache.size>=384)this.cache.delete(this.cache.keys().next().value)
+      route={next:new Uint16Array(size),queue:new Uint16Array(size),head:0,tail:1}
+      route.next[target]=target
+      route.queue[0]=target
+      this.cache.set(cacheKey,route)
+    }
+    const {next,queue}=route
+    if(!queue||next[origin])return next
+    while(route.head<route.tail&&!next[origin]){
+      const current=queue[route.head++]
       for(const neighbor of adjacent[current]){
         if(next[neighbor]||!this.canStep(current,neighbor,owner))continue
         next[neighbor]=current
-        queue[tail++]=neighbor
+        queue[route.tail++]=neighbor
       }
     }
-    if(this.cache.size>=384)this.cache.delete(this.cache.keys().next().value)
-    this.cache.set(cacheKey,next)
+    if(route.head===route.tail)route.queue=null
     return next
   }
   move(unit,goal,speed){
     const origin=tile(unit),target=tile(goal)
     let destination=goal
     if(origin!==target){
-      let next=this.field(goal,unit.owner)?.[origin]
-      if(!next)next=this.field(goal,0)?.[origin]
+      let next=this.field(goal,unit.owner,origin)?.[origin]
+      if(!next&&this.gateOwners.has(unit.owner))next=this.field(goal,0,origin)?.[origin]
       if(!next)next=[...adjacent[origin]].sort((first,last)=>square(centers[first],goal)-square(centers[last],goal))[0]
       if(!next)return
       if(next!==target)destination=centers[next]
@@ -83,22 +98,40 @@ export class Routes {
   }
 }
 export class Grid {
-  cells=new Map()
+  cells=[]
+  active=[]
+  clear(){
+    for(const list of this.active)list.length=0
+    this.active.length=0
+  }
   add(unit){
     const key=(Math.floor(unit.z/16)<<7)+Math.floor(unit.x/16)
-    let list=this.cells.get(key)
-    if(!list)this.cells.set(key,list=[])
+    const list=this.cells[key]??=[]
+    if(!list.length){
+      this.active.push(list)
+      list.owner=unit.owner
+    }else if(list.owner!==unit.owner)list.owner=-1
     list.push(unit)
   }
-  visit(point,radius,accept){
+  changeOwner(unit){
+    const list=this.cells[(Math.floor(unit.z/16)<<7)+Math.floor(unit.x/16)]
+    if(list)list.owner=-1
+  }
+  visit(point,radius,accept,excludeOwner){
     const west=Math.floor((point.x-radius)/16),east=Math.floor((point.x+radius)/16)
     const north=Math.floor((point.z-radius)/16),south=Math.floor((point.z+radius)/16)
+    const limit=radius*radius
     for(let row=north;row<=south;row++)for(let column=west;column<=east;column++){
-      const list=this.cells.get((row<<7)+column)
-      if(!list)continue
-      for(const unit of list){
-        const range=square(point,unit)
-        if(range<=radius*radius)accept(unit,range)
+      const list=this.cells[(row<<7)+column]
+      if(!list?.length||list.owner===excludeOwner)continue
+      for(let index=0;index<list.length;index++){
+        const unit=list[index]
+        if(unit.owner===excludeOwner)continue
+        const horizontal=point.x-unit.x
+        if(horizontal>radius||horizontal< -radius)continue
+        const vertical=point.z-unit.z
+        const range=horizontal*horizontal+vertical*vertical
+        if(range<=limit)accept(unit,range)
       }
     }
   }

@@ -6,6 +6,8 @@ import {World} from './sim/world.js'
 import {Strategies,validateProgram,publish} from './sim/program.js'
 import {Projection,send} from './sim/network.js'
 import {seedWorld} from './sim/roster.js'
+import {enlist} from './sim/dynasty.js'
+import {standings} from './sim/standings.js'
 import {STEP} from './common.js'
 import {PROTOCOL} from './replication.js'
 
@@ -18,7 +20,7 @@ let save
 try{save=JSON.parse(await readFile(file,'utf8'))}catch(error){if(error.code!=='ENOENT')throw error}
 const world=new World(save)
 const strategies=new Strategies()
-if(!save)await seedWorld(world,strategies)
+if(!save)await seedWorld(world)
 let writing=Promise.resolve()
 function persist(){
   const bytes=JSON.stringify(world.serialize())
@@ -35,7 +37,7 @@ const sdk=await readFile(new URL('./sdk/team.rs',import.meta.url))
 const server=createServer((request,response)=>{
   if(request.url==='/health'){
     response.writeHead(200,{'Content-Type':'application/json'})
-    response.end(JSON.stringify({tick:world.tick,hz:10,players:world.teams.length,active:world.teams.filter(team=>!team.eliminated).length,
+    response.end(JSON.stringify({tick:world.tick,era:world.era.number,hz:10,players:world.teams.length,active:world.teams.filter(team=>!team.eliminated).length,
       ai:world.teams.filter(team=>team.bot).length,scripts:world.teams.filter(team=>team.program&&!team.eliminated).length,
       runs:world.teams.reduce((sum,team)=>sum+team.runs,0),connections:sockets.clients.size,
       units:world.entities.length-world.buildings.length,buildings:world.buildings.length,...world.stats}))
@@ -63,6 +65,21 @@ async function handle(socket,message){
     return
   }
   if(!socket.projection)return
+  if(message.type==='standings'){
+    send(socket,'standings',standings(world,socket.own))
+    return
+  }
+  if(message.type==='return'||message.type==='auto'){
+    const team=socket.own
+    if(!team||message.id!==team.id)return
+    changes.push(()=>{
+      enlist(world,team,message.type)
+      world.revision++
+      focus(socket,team)
+      persist()
+    })
+    return
+  }
   if(message.type==='join'){
     if(socket.joining)return
     if(socket.own)return focus(socket,socket.own)
@@ -88,7 +105,7 @@ async function handle(socket,message){
   }
   if(!['preview','publish','undo'].includes(message.type))return
   const team=socket.selected
-  if(!team||team!==socket.own||team.eliminated||message.id!==team.id)throw Error('当前玩家不可编辑')
+  if(!team||team!==socket.own||message.id!==team.id)throw Error('当前玩家不可编辑')
   if(socket.pending)throw Error('仍在验证上一版本')
   socket.pending=true
   try{
@@ -103,7 +120,8 @@ async function handle(socket,message){
       try{
         publish(team,candidate,undo)
         socket.refresh=true
-        send(socket,'feedback',{published:true,text:(undo?'已回滚':'策略已生效')+' · v'+team.version})
+        send(socket,'feedback',{published:true,text:(undo?'已回滚':team.eliminated?'已保存，起兵后生效':'策略已生效')+' · v'+team.version})
+        persist()
       }catch(error){send(socket,'feedback',{text:error.message})}
     })
   }finally{socket.pending=false}
@@ -130,6 +148,7 @@ async function cycle(){
     socket.budget=Math.min(24,socket.budget+4)
     if(!socket.projection||socket.readyState!==1)continue
     if(socket.bufferedAmount>262144){socket.close(1013,'overloaded');continue}
+    if(socket.own&&!socket.own.eliminated&&socket.selected!==socket.own)focus(socket,socket.own)
     socket.projection.frame(world,socket)
   }
   if(previous!==world.revision||world.tick%50===0)persist()

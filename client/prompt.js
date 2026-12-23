@@ -22,6 +22,9 @@ ${preference?'我的打法偏好是「'+preference+'」。':''}请优先按我�
 文件最多 ${JS_MAX_BYTES} 字节。入口必须是同步的顶层函数 function tick(state) { ... }，每 ${STEP} 毫秒调用一次，每次返回一个可 JSON 序列化的普通对象，空闲返回 {}。采用 QuickJS 严格模式，每次环境重建，限时 12 毫秒，内存 4 MiB。禁止 import、export、require、异步、网络、文件、DOM 和外部库。所有辅助函数都写在文件里。不要依赖全局变量保存进度。
 
 每轮输入 state
+- era 是纪元，life 是第几代，exile 和 shield 是流亡、保护剩余轮数。maintenance 是上一期领土维护费。新一代保留策略，清空 memory。
+- exile 大于零时，经济和训练暂停，工人或工程兵须在 120 秒内从 sites 选中立地建成 town，否则灭亡。起兵保护 45 秒，主动 attack、分队 attack、raid 或 capture 提前结束保护。abandoned 为真的无主废墟可由工程兵接管。
+- 争取每局的连通领土峰值。控制 80% 可通行土地 30 分钟可统一天下。大规模扩张、城镇中心和远离补给的边防设施增加维护费，连续 6 期欠费会失去外围据点。
 - tick 是全局轮数，id 是己方势力编号，spawn 是出生点 {x,z}。所有位置使用 x 和 z。memory 是上次保留的对象，首次为 {}。last 是最近一次选址的失败原因，可能为空或缺失。
 - food 粮、wood 木、stone 石、ore 铁、coin 钱是库存。flow 是这五项上期净变化，初始可能为 {}。population 含 total、capacity、used、free、income、wages、upkeep、storage。hunger 为连续缺粮期数，debt 表示欠饷。power 含 supply、demand、low、zones，各区独立供能。
 - units 和 buildings 是己方实体数组，含 id、kind、x、z、hp。建筑的 left 是剩余工期，queue 是剩余训练轮数，training 为在训兵种，connected 表示连通，offline 表示缺电，output 为潜在产量，staffed 表示工人到岗。army 是以兵种 kind 为键的数量表，包含 worker。

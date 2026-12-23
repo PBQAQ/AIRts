@@ -39,16 +39,8 @@ function wasm(binary,state){
   const build=CONSTRUCTIBLE
   const train=TYPES
   function read(field,index){
-    return [state.ore,state.army.worker,state.army.guard,state.army.archer,
-      state.mines[index]?.id??0,state.rivals[index]?.id??0,Math.round(state.spawn.x*32),
-      Math.round(state.spawn.z*32),...build.slice(0,7).map(kind=>state.buildings.filter(item=>item.kind===kind).length),
-      state.food,state.power.supply,state.power.demand,state.army.siege,state.mines[index]?(state.mines[index].rich?16:4):0,
-      state.wood,state.stone,state.coin,state.population.free,state.population.capacity,state.sites.length,
-      Math.round((state.sites[index]?.x??0)*32),Math.round((state.sites[index]?.z??0)*32),
-      state.sites[index]?.farm,state.sites[index]?.lumber,state.sites[index]?.quarry,state.sites[index]?.depot,
-      state.buildings.filter(item=>item.kind===build[index]).length,state.frontier.length,
-      Math.round((state.frontier[index]?.x??0)*32),Math.round((state.frontier[index]?.z??0)*32),
-      state.army[train[index]],state.land,state.linked][field]??0
+    const value=state.fields[field]
+    return (Array.isArray(value)?value[index]:value)??0
   }
   function order(verb,kind,east,south){
     if(verb===0)output.mine=kind
@@ -62,15 +54,15 @@ function wasm(binary,state){
   if(typeof instance.exports.tick!=='function')throw Error('模块缺少 tick 导出')
   const memory=instance.exports.memory
   if(memory?.buffer.byteLength>8388608)throw Error('初始内存超过 8 MiB')
-  instance.exports.tick(state.units.length,state.tick)
+  instance.exports.tick(state.count,state.tick)
   if(memory?.buffer.byteLength>8388608)throw Error('线性内存超限')
   return output
 }
 parentPort.on('message',({program,state})=>{
   try{
     const output=program.kind==='wasm'?wasm(program.binary,state):javascript(program.code,state)
-    const memory=output?.memory??(typeof state==='string'?JSON.parse(state).memory:state.memory)
-    if(typeof memory!=='object'||JSON.stringify(memory).length>65536)throw Error('团队记忆超限')
+    const memory=output?.memory??undefined
+    if(memory!==undefined&&(typeof memory!=='object'||JSON.stringify(memory).length>65536))throw Error('团队记忆超限')
     parentPort.postMessage({actions:sanitize(output),memory})
   }catch(error){parentPort.postMessage({error:String(error.message).slice(0,120)})}
 })

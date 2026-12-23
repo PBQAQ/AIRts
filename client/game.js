@@ -1,6 +1,7 @@
 import {Scene} from './scene.js'
 import {Minimap} from './minimap.js'
 import {bindStudio} from './studio.js'
+import {bindRanks} from './ranks.js'
 import {FrameReader,PROTOCOL} from '../replication.js'
 import {STEP} from '../common.js'
 import {TITLES,STATS,BLUEPRINT,BUILDINGS,FLAGS,flagColor,TYPES,STOCK,LABELS} from '../common.js'
@@ -10,7 +11,7 @@ const ui=id=>document.getElementById(id)
 const canvas=ui('field')
 const scoreboard=[...document.querySelectorAll('#stats b')]
 const key='realms.rts.1'
-let scene,minimap,socket,own,focus,stats,studio,players=[],selectedId=null,hover=null
+let scene,minimap,socket,own,focus,stats,studio,ranks,players=[],selectedId=null,hover=null
 const encoder=new TextEncoder()
 let sent=0,traffic=0
 let frames=0,bytes=0,since=performance.now(),timer
@@ -37,7 +38,10 @@ function choose(id){
   else if(players[id])scene.go({x:players[id][2],z:players[id][3]},65)
 }
 function info(message){
+  if(stats&&stats.era!==message.era)notice((message.previous?.winner?message.previous.winner+' 一统天下':'上一局限时结束')+' · 第 '+message.era+' 纪元开启')
   stats=message
+  ranks.update(message,players)
+  mark(ui('status'),'第 '+message.era+' 纪元 · '+(message.leader?'统一倒计时 '+Math.ceil((message.victory-message.tick)/10)+' 秒':'全境公开'))
   scene.campFocus=message.focus
   const values=[message.players,message.count,message.buildings,message.totals.trained,message.totals.kills]
   scoreboard.forEach((element,index)=>mark(element,values[index].toLocaleString()))
@@ -53,15 +57,27 @@ function info(message){
   })
   const pop=team.population
   mark(ui('domain'),'领土 '+team.area+' 格 · 连通 '+team.linked+' 格 · 供能 '+team.power.supply+' / 需求 '+team.power.demand)
-  mark(ui('people'),'人口 '+pop.total+' / '+pop.capacity+' · 可征 '+pop.free+' · 税收 '+pop.income+' · 军饷 '+pop.wages+' / 5 秒')
+  mark(ui('people'),'人口 '+pop.total+' / '+pop.capacity+' · 可征 '+pop.free+' · 税 '+pop.income+' · 饷 '+pop.wages+' · 维护 '+team.maintenance+' / 5 秒')
   mark(ui('alert'),[team.power.low?'局部缺电':'',team.area>team.linked?'部分断供':'',team.hunger?'缺粮停征':'',team.debt?'欠饷减伤':'',team.reason].filter(Boolean).join(' · '))
   const summarize=(kinds,counts)=>kinds.flatMap((kind,index)=>counts[index]?[TITLES[kind]+' '+counts[index]]:[]).join('　')
   mark(ui('army'),summarize(TYPES,team.troops))
   mark(ui('buildings'),summarize(BUILDINGS,team.structures))
   const queues=team.projects.map(([kind,left,queue])=>TITLES[kind]+(left?'施工':'训练')+' '+((left||queue)/10).toFixed(1)+'s')
-  mark(ui('production'),team.eliminated?'已被彻底摧毁，不再复活':queues.join(' · ')||'采铁 '+team.mined+' · 击杀 '+team.kills+' · 已训练 '+team.trained)
+  mark(ui('production'),team.eliminated?'等待起兵 · 本代击杀 '+team.kills:queues.join(' · ')||'采铁 '+team.mined+' · 击杀 '+team.kills+' · 已训练 '+team.trained)
+  const seconds=until=>Math.max(0,Math.ceil((until-message.tick)/10))
+  let state=team.life?'第 '+team.life+' 代':'尚未入场'
+  if(team.eliminated){
+    if(team.waiting!=null)state+=seconds(team.waiting)?' · 起兵冷却 '+seconds(team.waiting)+' 秒':' · 候补中，等待安全的出生地'
+    else state+=' · 已灭亡，战绩已保留'+(seconds(team.ready)?' · 冷却 '+seconds(team.ready)+' 秒':'')
+  }else if(team.exile)state+=' · 流亡剩余 '+seconds(team.exile)+' 秒，需在中立地建成城镇中心'
+  else if(team.shield>message.tick)state+=' · 保护剩余 '+seconds(team.shield)+' 秒，出击后解除'
+  mark(ui('lifeStatus'),state)
+  ui('lifeActions').hidden=team.id!==own
   if(team.id!==own)return
-  if(team.eliminated)studio.setOwner(null)
+  ui('return').hidden=!team.eliminated||team.waiting!=null
+  mark(ui('return'),seconds(team.ready)?'预约起兵':'重新起兵')
+  mark(ui('autoReturn'),'自动起兵 · '+(team.auto?'开':'关'))
+  ui('autoReturn').setAttribute('aria-pressed',String(team.auto))
   mark(ui('execution'),team.eliminated?'策略已停止':!team.kind?'等待上传策略 · 工人已就绪':(team.kind==='js'?'QuickJS':'WASM')+' · v'+team.version+' · 已执行 '+team.runs.toLocaleString()+' 轮'+(team.failures?' · 连续异常 '+team.failures+' 次':''))
   ui('log').replaceChildren(...team.log.slice(0,3).map(event=>{
     const row=document.createElement('div')
@@ -71,6 +87,7 @@ function info(message){
   studio.update(team)
 }
 function receive(message){
+  if(message.type==='standings')return ranks.receive(message)
   if(message.type==='players'){
     players=[]
     ui('players').replaceChildren(new Option('全图观战','0'))
@@ -92,9 +109,10 @@ function receive(message){
     own=message.own
     mark(ui('join'),own?'我的部队':'加入战局')
     mark(ui('status'),'全境公开 · 模拟 '+1000/STEP+' Hz')
-    ui('players').disabled=!!own
+    ui('players').disabled=!!own&&!players[own]?.[6]
     ui('notice').hidden=true
-    const changed=focus?.id!==message.id
+    const changed=focus?.id!==message.id||focus?.life!==message.life
+    if(focus?.id===message.id&&changed)selectedId=null
     focus=message
     ui('players').value=message.id
     const mine=message.id&&message.id===own
@@ -105,7 +123,7 @@ function receive(message){
     if(message.id){
       mark(ui('name'),players[message.id][5]+' · '+players[message.id][1]+(message.id===own?' · 我':''))
       ui('name').style.color=players[message.id][7]
-      if(changed&&selectedId===null)scene.go(message.spawn,65)
+      if(changed&&selectedId===null&&!players[message.id][6])scene.go(message.spawn,65)
     }
   }else if(message.type==='joinError'){
     ui('enter').disabled=false
@@ -126,7 +144,7 @@ function clearWorld(){
   studio.setOwner(null)
 }
 
-function applyFrame(frame,previousTick){
+function applyFrame(frame){
   if(frame.full)clearWorld()
   if(frame.roster)receive({type:'players',...frame.roster})
   if(frame.focus)receive({type:'focus',...frame.focus})
@@ -135,8 +153,7 @@ function applyFrame(frame,previousTick){
     minimap.update(players)
   }
   scene.diff(frame)
-  const interval=frame.full?STEP:Math.max(1,frame.tick-previousTick)*STEP
-  scene.upload(frame.positions,interval)
+  scene.upload(frame.positions)
   if(hover?.slot!=null&&scene.entities[hover.slot]!==hover)hover=null
   if(frame.stats)info(frame.stats)
   ui('join').disabled=false
@@ -166,9 +183,8 @@ function connect(){
     }
     bytes+=payload.byteLength
     try{
-      const previousTick=receiver.stream?.tick
       const frame=receiver.decode(payload)
-      applyFrame(frame,previousTick)
+      applyFrame(frame)
       recovering=false
       arm()
     }catch(error){
@@ -193,6 +209,9 @@ function connect(){
   }
 }
 function bind(){
+  ranks=bindRanks(ui,send)
+  ui('return').onclick=()=>send('return',{id:own})
+  ui('autoReturn').onclick=()=>send('auto',{id:own})
   studio=bindStudio(ui,send,notice)
   for(const kind of STOCK){
     const row=document.createElement('div')
@@ -255,16 +274,15 @@ function bind(){
   }
   ui('all').onclick=()=>own?scene.reset():choose(0)
   ui('battle').onclick=()=>{if(stats?.battle){selectedId=null;scene.go(stats.battle,61)}}
-  ui('rotate').onclick=()=>{scene.angle+=Math.PI/4;scene.wide=false}
   ui('more').onclick=()=>scene.zoom(.72)
   ui('less').onclick=()=>scene.zoom(1.38)
   canvas.oncontextmenu=event=>event.preventDefault()
   canvas.onwheel=event=>{event.preventDefault();hover=null;scene.zoom(Math.exp(event.deltaY*.0013),event.clientX,event.clientY)}
   let drag
   canvas.onpointerdown=event=>{
+    if(event.button!==0)return
     hover=null
-    drag={left:event.clientX,top:event.clientY,turn:event.button===2,distance:0}
-    if(!drag.turn)drag.anchor=scene.screen(drag.left,drag.top)
+    drag={left:event.clientX,top:event.clientY,distance:0,anchor:scene.screen(event.clientX,event.clientY)}
     canvas.setPointerCapture(event.pointerId)
   }
   canvas.onpointermove=event=>{
@@ -274,18 +292,13 @@ function bind(){
     }
     const deltaX=event.clientX-drag.left,deltaY=event.clientY-drag.top
     drag.distance+=Math.abs(deltaX)+Math.abs(deltaY)
-    if(drag.turn){
-      scene.angle-=deltaX*.008
-      scene.pitch+=deltaY*.006
-      scene.wide=false
-    }
-    else scene.pan(drag.anchor,event.clientX,event.clientY)
+    scene.pan(drag.anchor,event.clientX,event.clientY)
     drag.left=event.clientX;drag.top=event.clientY
   }
   canvas.onpointerleave=()=>hover=null
   canvas.onpointercancel=()=>drag=null
   canvas.onpointerup=event=>{
-    if(drag&&drag.distance<5&&!drag.turn){
+    if(drag&&drag.distance<5){
       const item=scene.pick(event.clientX,event.clientY)
       hover=null
       selectedId=item?.id&&item.owner?item.id:null
@@ -295,7 +308,7 @@ function bind(){
     drag=null
   }
   addEventListener('keydown',event=>{
-    if(ui('copyHelp').open||ui('identity').open)return
+    if(ui('copyHelp').open||ui('identity').open||ui('career').open)return
     if(event.key==='Escape')ui('studio').hidden=true
     if(!ui('studio').hidden||event.target.matches('button,input,select,textarea'))return
     if(event.code==='Space'){event.preventDefault();ui('all').click()}
@@ -316,6 +329,9 @@ function draw(now){
       const zone=detail&&stats.focus.power.zones[detail[2]]
       const status=item.flags&1?'施工中':item.flags&64?'失控，可接管':item.flags&32?'断供':item.flags&8?'缺电':item.flags&2?'训练中':spec.resource?(item.flags&4?'生产中':'等待工人'):''
       mark(ui('description'),['耐久 '+item.hp+'/'+spec.hp,status,spec.resource&&detail?'潜在产量 '+(detail[1]??0)+LABELS[spec.resource]+'/5秒':'',zone?'区域供需 '+zone.supply+'/'+zone.demand:'',Math.round(item.x)+' / '+Math.round(item.z)].filter(Boolean).join(' · '))
+    }else if(!item.owner&&BLUEPRINT[item.kind]){
+      mark(ui('object'),'无主废墟 · '+TITLES[item.kind])
+      mark(ui('description'),'工程兵可接管 · 耐久 '+item.hp)
     }else if(item.kind==='tile'){
       const index=tile(item),owner=scene.influence.owners[index]
       mark(ui('object'),names[terrain[index]]+' · '+(players[Math.abs(owner)]?.[1]??'中立'))

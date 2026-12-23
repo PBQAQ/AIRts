@@ -1,6 +1,7 @@
 import * as Three from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {Part} from './motion.js'
+import {joint} from './soldiers.js'
 
 export function workshop({unit=false,defaultPart=null}={}){
   const parts=[]
@@ -211,15 +212,15 @@ export function soldier(kind){
   const {box,add,finish}=workshop({unit:true})
   const dark='#283439',trim='#e9b251',skin='#ffd8a1'
   if(kind==='rider'){
-    for(const side of [-1,1])for(const end of [-1,1])box('#643928',.32*side,.46,.59*end,.24,1.08,.25,0,side*end)
+    for(const side of [-1,1])for(const end of [-1,1])box('#643928',.32*side,.46,.59*end,.24,1.08,.25,0,side*end*(end>0?joint.foreleg:joint.hindleg))
     box('#905236',0,1.2,0,1.05,.95,2.21)
     box('#4f3029',0,1.62,-.06,1.09,.2,.86)
     box('#905236',0,1.8,1,.64,1.13,.72)
     box('#cf8854',0,2.29,1.29,.68,.61,1.02)
-    box('#ffffff',0,2.13,-.23,.86,.95,.57)
-    box(skin,0,2.9,-.23,.8,.68,.7)
-    box(dark,0,3.26,-.23,1.01,.31,.83)
-    box(trim,.61,2.51,.3,.09,2.83,.13,-.19)
+    box('#ffffff',0,2.13,-.23,.86,.95,.57,0,joint.rider)
+    box(skin,0,2.9,-.23,.8,.68,.7,0,joint.rider)
+    box(dark,0,3.26,-.23,1.01,.31,.83,0,joint.rider)
+    box(trim,.61,2.51,.3,.09,2.83,.13,-.19,joint.lance)
     return finish()
   }
   if(kind==='siege'){
@@ -227,22 +228,24 @@ export function soldier(kind){
     for(const side of [-1,1]){
       for(const end of [-1,1]){
         const wheel=new Three.CylinderGeometry(.58,.58,.26,9)
-        add(wheel.rotateZ(Math.PI/2),dark,side*1.02,.58,end*.93)
-        box(trim,side*1.18,.58,end*.93,.13,.37,.37)
+        add(wheel.rotateZ(Math.PI/2),dark,side*1.02,.58,end*.93,0,end*joint.wheel)
+        box(trim,side*1.18,.58,end*.93,.13,.37,.37,0,end*joint.wheel)
+        box('#a57846',side*1.16,.58,end*.93,.08,.97,.1,0,end*joint.wheel)
       }
       box('#ffffff',side*.74,1.41,0,.23,1.26,.36)
     }
     box(trim,0,2.01,0,1.97,.15,.29)
-    add(new Three.BoxGeometry(.28,.26,3.25).rotateX(.77),'#632f21',0,2.04,0)
-    box('#a57846',0,3.19,-1.17,1,.22,.88)
-    add(new Three.DodecahedronGeometry(.44),dark,0,3.53,-1.17)
+    add(new Three.BoxGeometry(.28,.26,3.25).rotateX(.77),'#632f21',0,2.04,0,0,joint.arm)
+    box('#a57846',0,3.19,-1.17,1,.22,.88,0,joint.arm)
+    add(new Three.DodecahedronGeometry(.44),dark,0,3.53,-1.17,0,joint.arm)
     return finish()
   }
   for(const side of [-1,1]){
     box(dark,side*.195,.17,0,.31,.34,.45,0,side)
     box('#56382a',side*.195,.105,.105,.32,.18,.39,0,side)
-    box('#ffffff',side*.48,.91,0,.27,.55,.44,0,-side*2)
-    box(skin,side*.5,.64,.13,.24,.26,.25,0,-side*2)
+    const arm=kind==='archer'||kind==='crossbow'?joint.draw:2
+    box('#ffffff',side*.48,.91,0,.27,.55,.44,0,-side*arm)
+    box(skin,side*.5,.64,.13,.24,.26,.25,0,-side*arm)
     if(kind!=='worker')box('#455962',side*.49,1.15,0,.35,.23,.51)
   }
   box('#ffffff',0,.79,0,.78,.98,.54)
@@ -264,11 +267,11 @@ export function soldier(kind){
     box(dark,.83,2.01,.3,.77,.43,.35,-.19)
   }else if(kind==='pike'){
     box('#ffffff',0,1.98,0,1.09,.31,.95)
-    box('#674125',.72,1.59,.29,.12,3.33,.14,-.13)
-    add(new Three.ConeGeometry(.18,.77,5),'#a8b9ba',.95,3.46,.29)
+    box('#674125',.72,1.59,.29,.12,3.33,.14,-.13,joint.pike)
+    add(new Three.ConeGeometry(.18,.77,5),'#a8b9ba',.95,3.46,.29,0,joint.pike)
   }else if(kind==='crossbow'){
-    box('#946034',0,1.11,.71,1.5,.16,.18)
-    box(dark,0,1.19,.72,.16,.14,1.6)
+    box('#946034',0,1.11,.71,1.5,.16,.18,0,joint.crossbow)
+    box(dark,0,1.19,.72,.16,.14,1.6,0,joint.crossbow)
     box('#ffffff',0,2.14,0,.97,.22,.75)
   }else if(kind==='worker'){
     box('#c9893e',0,2.03,0,1.46,.13,1.21)
@@ -286,16 +289,16 @@ export function soldier(kind){
     box('#394f58',0,1.98,0,1.12,.38,.99)
     box(trim,0,1.85,0,1.17,.08,1.02)
     box('#ffffff',0,2.31,-.06,.28,.37,.34)
-    box('#e3eff1',.84,1.29,.29,.17,1.18,.13,-.29)
-    box('#ebb14b',.66,.799,.29,.47,.11,.18,-.29)
+    box('#e3eff1',.84,1.29,.29,.17,1.18,.13,-.29,joint.blade)
+    box('#ebb14b',.66,.799,.29,.47,.11,.18,-.29,joint.blade)
     box('#754b34',-.62,.91,.32,.57,.79,.18)
     box(trim,-.62,.91,.43,.22,.21,.05)
   }else{
     box(dark,0,2.21,-.13,.37,.27,.34)
     box('#ffffff',0,1.87,0,1.08,.17,.94)
     for(const side of [-1,1]){
-      box('#8c5030',.76,1.1+side*.39,0,.13,.91,.14,side*.5)
-      box('#efe4c4',.554,1.1+side*.39,0,.025,.8,.02)
+      box('#8c5030',.76,1.1+side*.39,0,.13,.91,.14,side*.5,joint.bow)
+      box('#efe4c4',.554,1.1+side*.39,0,.025,.8,.02,0,joint.string)
       box('#f4d484',side*.17,1.26,-.48,.09,1.35,.09)
     }
     box('#85502e',0,.91,-.45,.57,.91,.29)

@@ -1,9 +1,11 @@
 import {columns} from '../land.js'
 import {terrain} from '../atlas.js'
+import {Chart,drawIslands} from './chart.js'
 
 export class Minimap {
   constructor(canvas,scene){
     this.scene=scene
+    this.chart=new Chart(scene)
     this.canvas=canvas
     this.context=canvas.getContext('2d')
     this.layer=document.createElement('canvas')
@@ -39,10 +41,12 @@ export class Minimap {
       if(Math.abs(owner)!==Math.abs(owners[key-1]))context.fillRect(east,south,1,4)
       if(Math.abs(owner)!==Math.abs(owners[key-columns]))context.fillRect(east,south,4,1)
     }
+    drawIslands(context)
   }
   draw(){
     const {scene,context,canvas}=this
     const hidden=scene.overview||!scene.influence.visible||scene.wide
+    this.chart.draw(hidden)
     if(canvas.hidden!==hidden)canvas.hidden=hidden
     if(hidden)return
     context.drawImage(this.layer,0,0)
@@ -57,5 +61,6 @@ export class Minimap {
     context.strokeStyle='#fff9db'
     context.stroke()
     context.restore()
+    context.drawImage(this.chart.inset,434,278,76,95)
   }
 }

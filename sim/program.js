@@ -1,6 +1,8 @@
 import {Worker} from 'node:worker_threads'
 import {record} from './world.js'
-import {JS_MAX_BYTES,WASM_MAX_BYTES} from '../common.js'
+import {commanderFor,commanderView} from './commanders.js'
+import {sanitize} from './players.js'
+import {CONSTRUCTIBLE,TYPES,JS_MAX_BYTES,WASM_MAX_BYTES} from '../common.js'
 
 export function program(input){
   if(input.kind==='wasm'){
@@ -14,16 +16,14 @@ export function program(input){
 }
 
 export async function validateProgram(strategies,world,team,input){
-  if(team.eliminated)throw Error('势力已被消灭')
   const candidate=program(input)
-  const state=world.observation(team)
+  const state=world.observation(team,null,candidate.kind)
   const result=await strategies.run(candidate,{...state,memory:{}},true)
   if(result.error)throw Error(result.error)
   return {candidate,actions:result.actions}
 }
 
 export function publish(team,next,rollback=false){
-  if(team.eliminated)throw Error('势力已被消灭')
   if(rollback){
     if(!team.versions.length)throw Error('尚无可回滚版本')
     next=team.versions.pop()
@@ -95,17 +95,50 @@ class Lane {
   close(){this.closed=true;return this.worker.terminate()}
 }
 
+export function wasmInputs(state){
+  const counts=Object.create(null)
+  for(const item of state.buildings)counts[item.kind]=(counts[item.kind]??0)+1
+  const buildings=CONSTRUCTIBLE.map(kind=>counts[kind]??0)
+  const east=point=>Math.round(point.x*32)
+  const south=point=>Math.round(point.z*32)
+  const ids=items=>items.map(item=>item.id)
+  const fields=[
+    state.ore,state.army.worker,state.army.guard,state.army.archer,
+    ids(state.mines),ids(state.rivals),east(state.spawn),south(state.spawn),...buildings.slice(0,7),
+    state.food,state.power.supply,state.power.demand,state.army.siege,state.mines.map(mine=>mine.rich?16:4),
+    state.wood,state.stone,state.coin,state.population.free,state.population.capacity,state.sites.length,
+    state.sites.map(east),state.sites.map(south),
+    ...['farm','lumber','quarry','depot'].map(kind=>state.sites.map(point=>point[kind]??0)),
+    buildings,state.frontier.length,state.frontier.map(east),state.frontier.map(south),
+    TYPES.map(kind=>state.army[kind]),state.land,state.linked,state.exile,state.shield,state.era,state.life,state.maintenance
+  ]
+  return {fields,count:state.units.length,tick:state.tick}
+}
+
 export class Strategies {
   lanes=[]
+  commander=commanderFor
+  commanderView=commanderView
   run(program,state,preview=false){
     if(!this.lanes.length)this.lanes=[new Lane(),new Lane()]
     const lane=this.lanes.reduce((first,other)=>first.jobs.length+Number(!!first.busy)<=other.jobs.length+Number(!!other.busy)?first:other)
-    return lane.submit({program,state:program.kind==='js'?JSON.stringify(state):state},preview)
+    return lane.submit({program,state:program.kind==='js'?JSON.stringify(state):wasmInputs(state)},preview)
   }
   async decide(team,state){
     const result=await this.run(team.program,state)
+    return this.finish(team,state.tick,result)
+  }
+  decideCommander(team,state,command){
+    let result
+    try{
+      const output=command(state)
+      result={actions:sanitize(output),memory:output.memory}
+    }catch(error){result={error:error.message}}
+    return this.finish(team,state.tick,result)
+  }
+  finish(team,tick,result){
     team.runs++
-    team.lastTick=state.tick
+    team.lastTick=tick
     if(result.error){
       team.failures++
       if(team.failures<=3)record(team,'策略异常 · '+result.error)
@@ -113,7 +146,7 @@ export class Strategies {
       return {}
     }
     team.failures=0
-    team.memory=result.memory
+    if(result.memory!==undefined)team.memory=result.memory
     return result.actions
   }
   close(){return Promise.all(this.lanes.map(lane=>lane.close()))}

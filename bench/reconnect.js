@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {spawn} from 'node:child_process'
-import {mkdtemp,rm} from 'node:fs/promises'
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises'
+import {rules} from '../sim/standings.js'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import WebSocket from 'ws'
@@ -123,6 +124,33 @@ try{
   snapshot(latest,own)
   assert.ok(latest.tick>replacement.tick)
   assert.deepEqual(latest.focus.spawn,restored.focus.spawn)
+  await stop()
+  const file=join(dir,'realms.json')
+  const saved=JSON.parse(await readFile(file,'utf8'))
+  saved.teams[own-1].kills=17
+  saved.teams[own-1].round.peak=230
+  saved.era.start=saved.tick-rules.duration+1
+  await writeFile(file,JSON.stringify(saved))
+  for(const attempt of [1,2]){
+    await start()
+    const client=await connect(key)
+    const firstFrame=await client.frame()
+    assert.equal(firstFrame.focus.own,own)
+    client.send('standings')
+    let response
+    do{response=await client.read()}while(response instanceof ArrayBuffer)
+    assert.equal(response.type,'standings')
+    assert.equal(response.era,2)
+    assert.equal(response.history.length,1)
+    assert.equal(response.results.length,1)
+    const profile=response.overall.find(row=>row.id===own)
+    assert.equal(profile.games,2)
+    assert.equal(profile.allKills,17)
+    assert.equal(profile.total,230+profile.peak)
+    assert.ok(!JSON.stringify(response).includes(key))
+    await stop()
+  }
+  console.log('跨局总榜与玩家身份连续重启两次，结算无重复')
   console.log('WebSocket 入局、断线恢复、旁观权限、缺帧重同步、存档重启通过')
 }finally{
   await stop()

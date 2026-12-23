@@ -3,6 +3,10 @@ function tick(state) {
   const {tick,army,spawn,buildings,units,enemies,population,sites,frontier,food,wood,stone,ore,coin,power,threats}=state
   const memory=state.memory||{}
   const plan={train:[],groups:[],memory}
+  if(state.exile){
+    if(sites.length)plan.build={kind:'town',x:sites[0].x,z:sites[0].z}
+    return plan
+  }
   const count=kind=>buildings.filter(item=>item.kind===kind).length
   const distance=(first,last)=>Math.hypot(first.x-last.x,first.z-last.z)
   const home=buildings.find(item=>item.kind==='hq'||item.kind==='town')||spawn
