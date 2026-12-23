@@ -1,0 +1,381 @@
+import * as Three from 'three'
+import {Influence,standard,emblem} from './influence.js'
+import {tile,terrain} from '../atlas.js'
+import {TYPES,BUILDINGS,colorFor} from '../common.js'
+import {building,soldier,ore} from './geometry.js'
+import {Landscape} from './terrain.js'
+import {Scenery,Ink} from './scenery.js'
+import {Motion} from './motion.js'
+import {CampLife} from './camps.js'
+import {residentModels,residentModel} from './residents.js'
+
+export class Scene {
+  constructor(canvas){
+    this.renderer=new Three.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio,2))
+    this.scene=new Three.Scene()
+    this.scene.background=new Three.Color('#447b7a')
+    this.camera=new Three.PerspectiveCamera()
+    this.footprint=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([east,north])=>({east,north,point:new Three.Vector3()}))
+    this.viewBox=new Three.Box3()
+    this.cursor=new Three.Vector3()
+    this.scene.fog=new Three.Fog('#bed9d4')
+    this.scene.add(new Three.HemisphereLight(0xfff7ef,0xb5c6cf,1.38))
+    this.sun=new Three.DirectionalLight(0xffedcf,2.16)
+    this.sun.castShadow=true
+    this.sun.shadow.mapSize.set(2048,2048)
+    this.sun.shadow.normalBias=.038
+    this.sun.shadow.bias=-.00022
+    this.renderer.shadowMap.enabled=true
+    this.renderer.shadowMap.type=Three.PCFShadowMap
+    this.scene.add(this.sun,this.sun.target)
+    this.influence=new Influence()
+    this.land=new Landscape(this.scene,this.influence)
+    this.motion=new Motion()
+    this.campLife=new CampLife()
+    this.scenery=new Scenery(this.scene,this.land,this.motion)
+    this.ink=new Ink()
+    this.banners=new Map()
+    this.emblems=new Map()
+    this.shadowOffset=new Three.Vector3(-70,108,42)
+    this.material=new Three.MeshLambertMaterial({vertexColors:true,side:Three.DoubleSide})
+    this.material.onBeforeCompile=shader=>{
+      shader.vertexShader='attribute float limb;attribute float stridePhase;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        vec3 transformed=position;
+        if(abs(limb)>.5){
+          float stride=stridePhase>1. ? 0. : stridePhase;
+          float angle=stride*sign(limb)*(abs(limb)>1.5 ? .28 : .64);
+          if(limb==3.&&stridePhase>1.)angle=-(stridePhase-2.)*1.13;
+          float pivot=abs(limb)>1.5 ? 1.16 : .4;
+          vec2 offset=position.yz-vec2(pivot,0.);
+          transformed.yz=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*offset+vec2(pivot,0.);
+        }
+      `)
+      shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>','#include <color_vertex>\nif(color.b<.97){vColor.rgb=color.rgb;}')
+    }
+    this.models={}
+    for(const kind of [...TYPES,...BUILDINGS,'site','ripe','ore',...residentModels]){
+      const resident=residentModels.includes(kind)
+      const unit=resident||TYPES.includes(kind)
+      const geometry=resident?residentModel(kind):kind==='ore'?ore():unit?soldier(kind):building(kind)
+      const mesh=new Three.InstancedMesh(geometry,unit?this.material:this.motion.buildings,resident?256:kind==='ore'?2048:8192)
+      if(unit)geometry.setAttribute('stridePhase',new Three.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count),1).setUsage(Three.DynamicDrawUsage))
+      else mesh.customDepthMaterial=this.motion.depth
+      mesh.frustumCulled=false
+      mesh.instanceMatrix.setUsage(Three.DynamicDrawUsage)
+      mesh.castShadow=true
+      mesh.receiveShadow=true
+      mesh.count=0
+      this.models[kind]=mesh
+      this.scene.add(mesh)
+    }
+    this.colors=new Map()
+    this.matrix=new Three.Matrix4()
+    this.rotation=new Three.Matrix4()
+    this.lineGeometry=new Three.BufferGeometry()
+    this.lines=new Float32Array(6000)
+    this.lineGeometry.setAttribute('position',new Three.BufferAttribute(this.lines,3))
+    this.lineGeometry.setDrawRange(0,0)
+    const shots=new Three.LineSegments(this.lineGeometry,new Three.LineBasicMaterial({color:'#ffe183',transparent:true,opacity:.96}))
+    shots.frustumCulled=false
+    this.scene.add(shots)
+    this.ring=new Three.Mesh(new Three.RingGeometry(3.65,4,48),new Three.MeshBasicMaterial({color:'#fff79c',side:Three.DoubleSide}))
+    this.ring.rotation.x=-Math.PI/2
+    this.ring.visible=false
+    this.scene.add(this.ring)
+    this.entities=[]
+    this.mines=[]
+    this.beams=[]
+    this.packetInterval=100
+    this.center=new Three.Vector3(510,0,368)
+    this.reset()
+    this.resize()
+    addEventListener('resize',()=>this.resize())
+  }
+  clearFactions(){
+    for(const sprites of [this.banners,this.emblems]){
+      for(const sprite of sprites.values()){
+        this.scene.remove(sprite)
+        sprite.material.map.dispose()
+        sprite.material.dispose()
+      }
+      sprites.clear()
+    }
+    this.colors.clear()
+    this.mines=[]
+  }
+  setFactions(players){
+    for(const player of players){
+      const [id,name,,,,flag]=player
+      if(this.banners.has(id))continue
+      const color=player[7]
+      const banner=standard(name,flag,color)
+      banner.visible=false
+      this.banners.set(id,banner)
+      this.scene.add(banner)
+      const badge=emblem(flag,color)
+      badge.visible=false
+      this.emblems.set(id,badge)
+      this.scene.add(badge)
+      this.colors.set(id,new Three.Color(color))
+    }
+  }
+  resize(){
+    this.aspect=innerWidth/innerHeight
+    this.renderer.setSize(innerWidth,innerHeight,false)
+    if(this.wide)this.reset()
+    this.updateCamera()
+  }
+  reset(){
+    this.wide=true
+    this.center.set(510,0,368)
+    this.angle=0
+    this.pitch=0
+    this.span=Math.max(850,1100/(innerWidth/innerHeight))
+  }
+  go(point,span=98){
+    if(this.wide)this.angle=-.36
+    this.wide=false
+    this.center.set(point.x,0,point.z)
+    this.span=span
+  }
+  updateCamera(){
+    const close=1-Three.MathUtils.smoothstep(Math.log(this.span),Math.log(38),Math.log(780))
+    const fov=30+12*close,half=Three.MathUtils.degToRad(fov/2)
+    const base=.085+.86*close
+    this.pitch=Three.MathUtils.clamp(this.pitch,.035-base,1.4-half-base)
+    const tilt=base+this.pitch
+    const distance=this.span/(2*Math.tan(half))
+    this.center.y=this.land.height(this.center.x,this.center.z)
+    Object.assign(this.camera,{fov,aspect:this.aspect,near:distance*.025,far:distance*10})
+    this.camera.position.set(Math.sin(this.angle)*Math.sin(tilt),Math.cos(tilt),Math.cos(this.angle)*Math.sin(tilt)).multiplyScalar(distance).add(this.center)
+    const eye=this.camera.position
+    eye.y=Math.max(eye.y,this.land.height(eye.x,eye.z)+11)
+    this.camera.lookAt(this.center)
+    this.camera.updateProjectionMatrix()
+    this.camera.updateMatrixWorld()
+    this.focalPixels=innerHeight*this.camera.projectionMatrix.elements[5]*.5
+    this.scene.fog.near=distance*1.1
+    this.scene.fog.far=distance*3.7
+    this.viewBox.makeEmpty()
+    for(const {east,north,point} of this.footprint){
+      this.planePoint(east,north,this.center.y,point)
+      this.viewBox.expandByPoint(point)
+    }
+  }
+  planePoint(east,north,height,point){
+    const origin=this.camera.position
+    point.set(east,north,0).unproject(this.camera).sub(origin)
+    return point.multiplyScalar((height-origin.y)/point.y).add(origin)
+  }
+  screen(left,top){
+    return this.land.pointAt(this.camera,{x:left/innerWidth*2-1,y:1-top/innerHeight*2})
+  }
+  pan(anchor,left,top){
+    this.wide=false
+    const east=left/innerWidth*2-1,north=1-top/innerHeight*2
+    let previous=Infinity
+    for(let attempt=0;attempt<5;attempt++){
+      const point=this.planePoint(east,north,anchor.y,this.cursor)
+      const error=point.distanceToSquared(anchor)
+      if(error<.00001||error>=previous)break
+      previous=error
+      this.center.x+=anchor.x-point.x
+      this.center.z+=anchor.z-point.z
+      this.bound()
+      this.updateCamera()
+    }
+  }
+  bound(){
+    this.center.x=Math.max(0,Math.min(1024,this.center.x))
+    this.center.z=Math.max(0,Math.min(752,this.center.z))
+  }
+  zoom(factor,left=innerWidth/2,top=innerHeight/2){
+    this.wide=false
+    const anchor=this.screen(left,top)
+    this.span=Math.max(22,Math.min(Math.max(925,1120/this.aspect),this.span*factor))
+    this.updateCamera()
+    this.pan(anchor,left,top)
+  }
+  bounds(){
+    const {min,max}=this.viewBox
+    const west=Math.max(0,min.x),east=Math.min(1024,max.x)
+    const north=Math.max(0,min.z),south=Math.min(752,max.z)
+    return {x:Math.round((west+east)/2),z:Math.round((north+south)/2),
+      width:Math.ceil(east-west),height:Math.ceil(south-north)}
+  }
+  diff({capacity,remove,add,update,shots}){
+    if(capacity){this.clearReplication();this.entities=Array(capacity)}
+    for(const slot of remove)this.entities[slot]=null
+    for(const [slot,id,owner,kind,hp,flags] of add)this.entities[slot]={slot,id,owner,kind,hp,flags}
+    for(let index=0;index<update.length;index+=3){
+      const item=this.entities[update[index]]
+      item.hp=update[index+1];item.flags=update[index+2]
+    }
+    for(let index=0;index<shots.length;index+=2){
+      const start=this.entities[shots[index]],end=this.entities[shots[index+1]]
+      if(start&&end)this.beams.push({start,end,from:performance.now(),expires:performance.now()+(start.kind==='siege'?720:285)})
+    }
+  }
+  clearReplication(){
+    this.entities=[]
+    this.campLife=new CampLife()
+    this.campFocus=null
+    this.beams=[]
+    this.stamp=0
+  }
+  upload(positions,interval=100){
+    this.stamp=performance.now()
+    this.packetInterval=interval
+    for(const item of this.entities){
+      if(!item)continue
+      const east=positions[item.slot*2]/32,south=positions[item.slot*2+1]/32
+      item.fromX=item.toX??east;item.fromZ=item.toZ??south
+      item.toX=east;item.toZ=south
+    }
+  }
+  pick(left,top){
+    if(this.overview){
+      for(const badge of this.emblems.values()){
+        if(!badge.visible)continue
+        const point=badge.position.clone().project(this.camera)
+        const radius=badge.scale.x*this.focalPixels/2
+        if(Math.abs((point.x+1)*innerWidth/2-left)<radius&&Math.abs((1-point.y)*innerHeight/2-top)<radius)return badge.userData.anchor
+      }
+      return this.groundAt(left,top)
+    }
+    let best=null,limit=Infinity
+    const marker=new Three.Vector3()
+    for(const item of [...this.entities,...this.mines]){
+      if(item?.x==null)continue
+      const structure=BUILDINGS.includes(item.kind)
+      const height=structure?(item.kind==='farm'?1:item.kind==='hq'||item.kind==='tower'?4:2.7):1.22
+      marker.set(item.x,this.land.height(item.x,item.z)+height,item.z).applyMatrix4(this.camera.matrixWorldInverse)
+      if(marker.z>=-this.camera.near)continue
+      const pixels=this.focalPixels/-marker.z
+      marker.applyMatrix4(this.camera.projectionMatrix)
+      const distance=Math.hypot((marker.x+1)*innerWidth*.5-left,(1-marker.y)*innerHeight*.5-top)
+      const radius=structure?4.4:item.kind==='ore'?2.3:1.3
+      if(distance<Math.max(12,radius*pixels)&&distance<limit){best=item;limit=distance}
+    }
+    return best??this.groundAt(left,top)
+  }
+  groundAt(left,top){
+    if(!this.influence.visible&&!this.influence.resources)return null
+    const point=this.screen(left,top),key=tile(point)
+    if(point.x<0||point.z<0||point.x>=1024||point.z>=752||terrain[key]==='sea')return null
+    const owner=Math.abs(this.influence.owners[key])
+    if(!owner&&!this.influence.resources)return null
+    return {x:point.x,z:point.z,kind:'tile',owner}
+  }
+  draw(kind,east,south,scale,owner,bounce=0,heading=0,stridePhase=0){
+    const mesh=this.models[kind]
+    if(mesh.count>=mesh.instanceMatrix.count)return
+    if(!this.colors.has(owner))this.colors.set(owner,new Three.Color(owner?colorFor(owner):'#ffffff'))
+    this.matrix.makeScale(scale,scale,scale)
+    if(heading)this.matrix.multiply(this.rotation.makeRotationY(heading))
+    this.matrix.setPosition(east,this.land.height(east,south)+bounce,south)
+    mesh.setMatrixAt(mesh.count,this.matrix)
+    const stride=mesh.geometry.attributes.stridePhase
+    if(stride)stride.array[mesh.count]=stridePhase
+    mesh.setColorAt(mesh.count++,this.colors.get(owner))
+  }
+  render(now,selected){
+    this.updateCamera()
+    this.motion.update(now,this.span)
+    const pixels=8*innerHeight/this.span
+    this.overview=this.influence.visible&&!this.influence.resources&&pixels<19
+    this.influence.uniforms.overview.value=Three.MathUtils.smoothstep(29-pixels,0,16)
+    this.influence.uniforms.density.value=this.renderer.getPixelRatio()
+    for(const banner of this.banners.values())banner.visible=false
+    for(const badge of this.emblems.values())badge.visible=false
+    const structures=[]
+    for(const mesh of Object.values(this.models))mesh.count=0
+    const factor=Math.max(0,Math.min(1,(now-this.stamp)/this.packetInterval))
+    const armySize=Math.max(1,Math.min(3.8,this.span/175))
+    for(const item of this.entities){
+      if(item?.toX==null)continue
+      item.x=item.fromX+(item.toX-item.fromX)*factor
+      item.z=item.fromZ+(item.toZ-item.fromZ)*factor
+      if(this.overview){
+        const badge=this.emblems.get(item.owner)
+        if(badge&&!(item.flags&1)&&(item.kind==='hq'||item.kind==='town'&&!badge.visible)){
+          const width=Math.min(29,Math.max(17,pixels*3.3))/this.focalPixels
+          badge.position.set(item.x,this.land.height(item.x,item.z)+1,item.z)
+          badge.scale.set(width,width,1)
+          badge.visible=true
+          badge.userData.anchor=item
+        }
+        continue
+      }
+      const kind=item.flags&1?'site':item.kind==='farm'&&(item.flags&4)?'ripe':item.kind
+      if(kind==='hq'){
+        const banner=this.banners.get(item.owner)
+        if(banner){
+          const size=Math.min(100,innerWidth*.18)/this.focalPixels
+          banner.position.set(item.x,this.land.height(item.x,item.z)+9,item.z)
+          banner.scale.set(size,size/4.4,1)
+          banner.visible=true
+        }
+      }
+      const moving=item.toX!==item.fromX||item.toZ!==item.fromZ
+      if(BUILDINGS.includes(item.kind)){
+        structures.push(item)
+        this.draw(kind,item.x,item.z,1,item.owner)
+      }else{
+        if(moving)item.heading=Math.atan2(item.toX-item.fromX,item.toZ-item.fromZ)
+        const phase=moving?Math.sin(now*.016+item.id):0
+        this.draw(kind,item.x,item.z,armySize,item.owner,Math.abs(phase)*.069,item.heading,phase)
+      }
+    }
+    if(!this.overview){
+      for(const mine of this.mines)this.draw('ore',mine.x,mine.z,mine.ore===0?.38:mine.rich?1.42:1,0)
+      this.scenery.update(this.bounds(),structures,this.mines,this.span)
+      this.campLife.update(this,structures,now)
+    }
+    for(const mesh of Object.values(this.scenery.meshes))mesh.visible=!this.overview
+    for(const mesh of Object.values(this.models)){
+      if(!mesh.count)continue
+      mesh.instanceMatrix.clearUpdateRanges()
+      mesh.instanceMatrix.addUpdateRange(0,mesh.count*16)
+      mesh.instanceMatrix.needsUpdate=true
+      const stridePhase=mesh.geometry.attributes.stridePhase
+      if(stridePhase){
+        stridePhase.clearUpdateRanges()
+        stridePhase.addUpdateRange(0,mesh.count)
+        stridePhase.needsUpdate=true
+      }
+      mesh.instanceColor.clearUpdateRanges()
+      mesh.instanceColor.addUpdateRange(0,mesh.count*3)
+      mesh.instanceColor.needsUpdate=true
+    }
+    this.ring.visible=!!selected&&selected.x!=null
+    if(this.ring.visible)this.ring.position.set(selected.x,this.land.height(selected.x,selected.z)+.48,selected.z)
+    this.beams=this.beams.filter(beam=>beam.expires>now)
+    let offset=0
+    for(const {start,end,from,expires} of this.beams){
+      if(start.x==null||end.x==null||offset+6>this.lines.length)continue
+      const phase=Math.min(1,Math.max(0,(now-from)/(expires-from)))
+      const shot=progress=>[start.x+(end.x-start.x)*progress,
+        (this.land.height(start.x,start.z)+(BUILDINGS.includes(start.kind)?6:2))*(1-progress)+
+        (this.land.height(end.x,end.z)+1)*progress+Math.sin(progress*Math.PI)*(start.kind==='siege'?6:1.4),
+        start.z+(end.z-start.z)*progress]
+      this.lines.set([...shot(Math.max(0,phase-.32)),...shot(phase)],offset)
+      offset+=6
+    }
+    this.lineGeometry.setDrawRange(0,offset/3)
+    this.lineGeometry.attributes.position.needsUpdate=true
+    this.land.time.value=now*.001
+
+    const extent=Math.min(136,this.span*(.8+.47*this.aspect))
+    this.sun.position.copy(this.center).add(this.shadowOffset)
+    this.sun.target.position.copy(this.center)
+    const close=this.span<155
+    this.sun.castShadow=close
+    if(close){
+      Object.assign(this.sun.shadow.camera,{left:-extent,right:extent,bottom:-extent,top:extent,near:1,far:370})
+      this.sun.shadow.camera.updateProjectionMatrix()
+    }
+    this.ink.draw(this.renderer,this.scene,this.camera,this.span)
+  }
+}

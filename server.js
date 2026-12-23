@@ -1,0 +1,161 @@
+import {createServer} from 'node:http'
+import {readFile,writeFile,mkdir,rename} from 'node:fs/promises'
+import {join} from 'node:path'
+import {WebSocketServer} from 'ws'
+import {World} from './sim/world.js'
+import {Strategies,validateProgram,publish} from './sim/program.js'
+import {Projection,send} from './sim/network.js'
+import {seedWorld} from './sim/roster.js'
+import {STEP} from './common.js'
+import {PROTOCOL} from './replication.js'
+
+const arena=process.argv.includes('--arena')
+const port=Number(process.env.PORT||(arena?3001:3000))
+const dir=process.env.WORLD_DIR||(arena?'data/arena':'data')
+await mkdir(dir,{recursive:true})
+const file=join(dir,'realms.json')
+let save
+try{save=JSON.parse(await readFile(file,'utf8'))}catch(error){if(error.code!=='ENOENT')throw error}
+const world=new World(save)
+const strategies=new Strategies()
+if(!save)await seedWorld(world,strategies)
+let writing=Promise.resolve()
+function persist(){
+  const bytes=JSON.stringify(world.serialize())
+  writing=writing.then(async()=>{
+    await writeFile(file+'.tmp',bytes,{mode:0o600,flush:true})
+    await rename(file+'.tmp',file)
+  }).catch(error=>console.error('存档失败',error))
+  return writing
+}
+
+if(!save)await persist()
+const html=await readFile(new URL('./index.html',import.meta.url))
+const sdk=await readFile(new URL('./sdk/team.rs',import.meta.url))
+const server=createServer((request,response)=>{
+  if(request.url==='/health'){
+    response.writeHead(200,{'Content-Type':'application/json'})
+    response.end(JSON.stringify({tick:world.tick,hz:10,players:world.teams.length,active:world.teams.filter(team=>!team.eliminated).length,
+      ai:world.teams.filter(team=>team.bot).length,scripts:world.teams.filter(team=>team.program&&!team.eliminated).length,
+      runs:world.teams.reduce((sum,team)=>sum+team.runs,0),connections:sockets.clients.size,
+      units:world.entities.length-world.buildings.length,buildings:world.buildings.length,...world.stats}))
+  }else if(request.url==='/team.rs'){
+    response.writeHead(200,{'Content-Disposition':'attachment; filename="team.rs"'})
+    response.end(sdk)
+  }else if(request.url==='/'||request.url==='/index.html'){
+    response.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'})
+    response.end(html)
+  }else response.writeHead(404).end()
+})
+const sockets=new WebSocketServer({server,path:'/live',perMessageDeflate:{serverNoContextTakeover:true,clientNoContextTakeover:true,threshold:1024},maxPayload:1500000})
+const changes=[]
+function focus(socket,team){
+  socket.selected=team
+  socket.refresh=true
+}
+async function handle(socket,message){
+  if(message.type==='hello'){
+    if(message.protocol!==PROTOCOL)return socket.close(4001,'reload')
+    socket.own=world.teams.find(team=>team.key&&team.key===message.key)
+    socket.projection=new Projection()
+    const selected=Number.isInteger(message.focus)?world.teams[message.focus-1]:null
+    focus(socket,socket.own??selected)
+    return
+  }
+  if(!socket.projection)return
+  if(message.type==='join'){
+    if(socket.joining)return
+    if(socket.own)return focus(socket,socket.own)
+    socket.joining=true
+    changes.push(()=>{
+      try{
+        if(socket.readyState!==1)return
+        socket.own=world.join(message)
+        send(socket,'welcome',{own:socket.own.id,key:socket.own.key})
+        focus(socket,socket.own)
+        persist()
+      }catch(error){send(socket,'joinError',{text:error.message})}
+      finally{socket.joining=false}
+    })
+    return
+  }
+  if(message.type==='resync')return socket.projection.reset()
+  if(message.type==='select'){
+    if(socket.own&&!socket.own.eliminated)return focus(socket,socket.own)
+    if(message.id===0)return focus(socket,null)
+    if(Number.isInteger(message.id)&&world.teams[message.id-1])focus(socket,world.teams[message.id-1])
+    return
+  }
+  if(!['preview','publish','undo'].includes(message.type))return
+  const team=socket.selected
+  if(!team||team!==socket.own||team.eliminated||message.id!==team.id)throw Error('当前玩家不可编辑')
+  if(socket.pending)throw Error('仍在验证上一版本')
+  socket.pending=true
+  try{
+    const undo=message.type==='undo'
+    let candidate
+    if(!undo){
+      const result=await validateProgram(strategies,world,team,message)
+      candidate=result.candidate
+      if(message.type==='preview')return send(socket,'feedback',{text:'本轮计划 '+JSON.stringify(result.actions)})
+    }
+    changes.push(()=>{
+      try{
+        publish(team,candidate,undo)
+        socket.refresh=true
+        send(socket,'feedback',{published:true,text:(undo?'已回滚':'策略已生效')+' · v'+team.version})
+      }catch(error){send(socket,'feedback',{text:error.message})}
+    })
+  }finally{socket.pending=false}
+}
+sockets.on('connection',(socket,request)=>{
+  const origin=request.headers.origin
+  if(origin&&origin!=='null'&&origin!=='http://'+request.headers.host&&origin!=='https://'+request.headers.host)return socket.close()
+  socket.on('error',()=>socket.terminate())
+  socket.budget=24
+  socket.on('message',(data,binary)=>{
+    if(binary||--socket.budget<0)return socket.close()
+    let message
+    try{message=JSON.parse(data.toString())}catch{return socket.close()}
+    if(!message||typeof message!=='object')return socket.close()
+    handle(socket,message).catch(error=>send(socket,'feedback',{text:error.message}))
+  })
+})
+let deadline=performance.now(),stopping=false,timer,active
+async function cycle(){
+  for(const change of changes.splice(0))change()
+  const previous=world.revision
+  await world.step(strategies)
+  for(const socket of sockets.clients){
+    socket.budget=Math.min(24,socket.budget+4)
+    if(!socket.projection||socket.readyState!==1)continue
+    if(socket.bufferedAmount>262144){socket.close(1013,'overloaded');continue}
+    socket.projection.frame(world,socket)
+  }
+  if(previous!==world.revision||world.tick%50===0)persist()
+}
+function schedule(){
+  if(stopping)return
+  deadline+=STEP
+  active=cycle().then(()=>{
+    if(stopping)return
+    if(deadline<performance.now()-STEP*3)deadline=performance.now()
+    timer=setTimeout(schedule,Math.max(0,deadline-performance.now()))
+  }).catch(error=>{console.error(error);process.exit(1)})
+}
+async function stop(){
+  if(stopping)return
+  stopping=true
+  clearTimeout(timer)
+  await active
+  for(const socket of sockets.clients)socket.terminate()
+  server.close()
+  await persist()
+  await strategies.close()
+}
+process.on('SIGINT',stop)
+process.on('SIGTERM',stop)
+server.listen(port,'127.0.0.1',()=>{
+  console.log('山河争衡  http://127.0.0.1:'+server.address().port+'  ·  10 Hz')
+  schedule()
+})

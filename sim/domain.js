@@ -1,0 +1,146 @@
+import {BLUEPRINT,STATS,square} from '../common.js'
+import {tile,size,terrain,centers,walk,adjacent,nearby,yieldTable} from '../atlas.js'
+
+function power(team){
+  const nodes=team.buildings.filter(item=>!item.left&&(BLUEPRINT[item.kind].power||BLUEPRINT[item.kind].reach))
+  const pending=new Set(nodes)
+  const grid={supply:0,demand:0,low:false,zones:[]}
+  for(const first of pending){
+    const group=[first]
+    pending.delete(first)
+    let supply=0,demand=0
+    for(const node of group){
+      const output=node.abandoned||node.kind==='watermill'&&!node.output?0:BLUEPRINT[node.kind].power??0
+      if(output>0)supply+=output+(node.kind==='mill'&&terrain[tile(node)]==='hill'?6:0)
+      else demand-=output
+      for(const other of pending){
+        if(other.connected!==node.connected||square(other,node)>24**2)continue
+        const middle=tile({x:(other.x+node.x)/2,z:(other.z+node.z)/2})
+        if(!team.domain.has(middle))continue
+        pending.delete(other)
+        group.push(other)
+      }
+    }
+    const low=demand>supply
+    for(const item of group){
+      item.zone=grid.zones.length
+      item.offline=low&&BLUEPRINT[item.kind].power<0
+    }
+    grid.zones.push({supply,demand,low})
+    grid.supply+=supply
+    grid.demand+=demand
+    grid.low||=low
+  }
+  team.power=grid
+}
+export class Domain {
+  owner=new Uint16Array(size)
+  supplied=new Uint8Array(size)
+  claims=new Uint16Array(size)
+  veins=new Set()
+  used=new Set()
+  version=0
+  update(world){
+    this.owner.fill(0)
+    this.supplied.fill(0)
+    this.used.clear()
+    this.veins=new Set(world.mines.map(tile))
+    const score=new Float32Array(size)
+    const pressure=new Map()
+    for(const team of world.teams){
+      team.domain=new Set()
+      team.border=new Set()
+      for(const item of team.buildings){
+        const reach=BLUEPRINT[item.kind].reach
+        if(!reach||item.left||item.abandoned)continue
+        for(const key of nearby(item,reach)){
+          const value=1-square(centers[key],item)/reach**2
+          if(value<=score[key])continue
+          score[key]=value
+          this.owner[key]=team.id
+        }
+      }
+      for(const unit of team.units){
+        if(!STATS[unit.kind].damage)continue
+        const key=tile(unit)
+        pressure.set(key,pressure.has(key)&&pressure.get(key)!==team.id?0:team.id)
+      }
+    }
+    this.claims.set(this.owner)
+    for(const [key,owner] of pressure){
+      if(owner&&score[key]<.95)this.owner[key]=owner
+    }
+    for(const [key,id] of this.owner.entries())if(id)world.teams[id-1].domain.add(key)
+    for(const team of world.teams){
+      const queue=[]
+      for(const item of team.buildings){
+        if(!item.left&&BLUEPRINT[item.kind].root){
+          queue.push(tile(item))
+          this.supplied[tile(item)]=1
+        }
+      }
+      for(const key of queue){
+        for(const next of adjacent[key]){
+          if(!this.claims[next]&&(!this.owner[next]||this.owner[next]===team.id))team.border.add(next)
+          if(this.owner[next]!==team.id||this.claims[next]!==team.id||this.supplied[next])continue
+          this.supplied[next]=1
+          queue.push(next)
+        }
+      }
+      for(const key of team.domain){
+        if(!walk[key]&&nearby(centers[key],9).some(other=>this.connected(team,other)))this.supplied[key]=1
+      }
+      team.area=0
+      team.linked=0
+      for(const key of team.domain)if(this.claims[key]===team.id){
+        team.area++
+        if(this.supplied[key])team.linked++
+      }
+      for(const item of team.buildings){
+        item.connected=this.connected(team,tile(item))
+        if(item.left)continue
+        if(item.connected){
+          delete item.cutAt
+          delete item.abandoned
+        }else{
+          item.cutAt??=world.tick
+          if(world.tick-item.cutAt>=200)item.abandoned=true
+        }
+        item.offline=false
+        if(BLUEPRINT[item.kind].resource||item.kind==='watermill'){
+          item.output=item.connected?this.yieldAt(world,team,item,true):0
+        }
+      }
+      power(team)
+    }
+    world.routes.reset(world.buildings)
+    this.version++
+  }
+  connected(team,key){return this.claims[key]===team.id&&this.owner[key]===team.id&&!!this.supplied[key]}
+  yieldAt(world,team,point,reserve=false){
+    let total=0
+    if(point.kind==='depot'){
+      for(const mine of world.mines){
+        const key=tile(mine)
+        if(!this.connected(team,key)||this.used.has(key)||square(point,mine)>16**2)continue
+        total+=mine.rich?16:4
+        if(reserve)this.used.add(key)
+      }
+    }else{
+      const table=yieldTable[point.kind]
+      if(!table)return 0
+      for(const key of nearby(point,point.kind==='watermill'?9:17)){
+        const value=table[terrain[key]]
+        if(!value||!this.connected(team,key)||this.used.has(key)||this.veins.has(key))continue
+        total+=value
+        if(reserve)this.used.add(key)
+        if(point.kind==='watermill')break
+      }
+    }
+    return total
+  }
+  legal(team,point){
+    const key=tile(point)
+    return this.connected(team,key)||(point.kind==='outpost'&&team.border.has(key))
+  }
+}

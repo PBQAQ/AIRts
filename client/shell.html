@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>山河争衡 · 全局策略战场</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#244f55;color:#f7f2d9;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;--gold:#efce87;--edge:1px solid #ecd19847;font-variant-numeric:tabular-nums}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#shade{position:fixed;inset:0;background:radial-gradient(ellipse at center,transparent 54%,#081e234d 100%);pointer-events:none}
+button,input,select,textarea{font:inherit;color:inherit}button,.button,select{padding:8px 13px;background:#243f3e;border:var(--edge);border-radius:6px;cursor:pointer}button:hover,.button:hover,select:hover{background:#365650}
+button.primary{background:linear-gradient(#ffdb91,#dea958);color:#32210f;font-weight:650}button.primary:hover{filter:brightness(1.12)}
+button:disabled{cursor:default;opacity:.45}a{color:var(--gold)}[hidden]{display:none!important}small{font-size:12px;color:#bdccc3}
+.panel{background:linear-gradient(120deg,#14292bf7,#102021f5);border-radius:10px;border:var(--edge);box-shadow:0 5px 18px #07181040}
+h1,h2,p{margin:0}h1{font:700 22px/1.35 Georgia,"Songti SC",serif;letter-spacing:.16em}h2{font-size:16px;letter-spacing:.07em;color:var(--gold)}
+.row,header,.brand,#stats,#actions{display:flex;align-items:center;gap:10px}header{position:fixed;left:20px;right:20px;top:18px;justify-content:space-between;pointer-events:none}header>*{pointer-events:auto}
+.brand{padding:10px 18px 10px 13px}.brand svg{width:42px}
+#stats{padding:10px 4px;gap:0}#stats div{padding:0 18px;border-right:var(--edge)}#stats div:last-child{border:none}
+#stats b{display:block;font:600 19px/1.2 system-ui;color:#ffedc3}
+#actions{padding:6px;gap:6px}select{max-width:155px}
+#tools{position:fixed;top:112px;right:20px;display:grid;padding:5px;gap:4px}#tools button{border:none;background:transparent}#tools button:hover{background:#37524b}
+#guide,#info,#inspect,#notice{position:fixed;bottom:36px;padding:15px 18px}
+#guide,#info{left:20px}#guide{max-width:300px}#guide small{display:block;margin-top:6px}
+#info{width:314px}#info .row,#studio .row{justify-content:space-between}
+#info p,#studio p{margin:10px 0;color:#dadfd1;font-size:13px}
+#log{margin-top:11px;padding-top:9px;border-top:var(--edge);font-size:12px;color:#bfd1c2}
+#inspect{right:20px;min-width:182px;max-width:280px}#telemetry{position:fixed;left:22px;bottom:10px;color:#f0f3de;text-shadow:0 1px 4px #122;font:12px monospace}
+#notice{left:50%;transform:translateX(-50%);bottom:45px;max-width:92%;z-index:4}
+#studio{position:fixed;top:0;right:0;width:min(475px,100%);height:100%;padding:24px;overflow:auto;overscroll-behavior:contain}
+#studio .row{gap:8px;flex-wrap:wrap}
+#studio h2{font-size:21px}
+#studio h3{margin:0;color:#fbe7b8;font:700 17px "Songti SC","SimSun",serif}
+#studio h3 span{display:inline-block;margin-right:10px;border:1px solid #e99568;border-radius:2px;width:24px;text-align:center;font:600 14px/22px Georgia,serif;background:#983927;color:#fff3d6}
+#studio section,#studio details{border-top:var(--edge);margin-top:18px;padding-top:18px}
+#studio code{color:#a5dfcd}
+#studio #feedback{color:#ffda8e;overflow-wrap:anywhere;white-space:pre-wrap;max-height:24vh;overflow:auto}
+#studio #feedback:empty{display:none}
+#guideCopy{width:100%;margin-top:12px;color:var(--gold)}
+#request{width:100%;padding:9px 11px;background:#0e1f1e;border:var(--edge);border-radius:3px;margin-bottom:9px}
+#request::placeholder{color:#aabbb4}
+#copyPrompt{width:100%;color:var(--gold);font-weight:600}
+#chooseFile{width:100%;display:grid;justify-items:center;gap:6px;margin:14px 0 12px;padding:20px 12px;background:#10201f;border:1px dashed #c2a674;color:#ffdf9f;overflow-wrap:anywhere}
+#chooseFile:hover,#chooseFile.dragging{background:#284640;border-color:#ffda8e}
+#chooseFile.ready{border:1px solid #79b796;color:#a5dfcd;padding:14px}
+#chooseFile strong{max-width:100%;min-width:0}
+#chooseFile svg{width:25px;stroke:currentColor;stroke-width:1.5;fill:none}
+#commands button{flex:1}
+#studio #current{margin:3px 0;color:#a5dfcd}
+#studio #versions{margin-top:14px}
+#studio details summary{font-size:13px}
+#copyHelp{width:min(460px,94vw);color:inherit;padding:20px}
+#copyHelp::backdrop{background:#091b1db0}
+#promptText{width:100%;height:40vh;display:block;margin:14px 0;background:#10201f;border:var(--edge);padding:10px}
+@media(max-width:1050px){#stats div{padding:0 10px}#actions button{padding:8px}.brand svg{display:none}select{max-width:120px}}
+@media(max-width:870px){header{flex-wrap:wrap;top:9px;left:10px;right:10px;gap:6px}#stats{order:3;padding:6px 1px}#stats b{font-size:15px}#stats div{padding:0 10px}#tools{right:9px;top:144px}#tools button{padding:7px}#guide,#info{left:10px;bottom:31px}h1{font-size:17px}.brand{padding:6px 9px}#inspect{right:10px;bottom:32px}}
+@media(max-width:580px){#actions{padding:3px;gap:4px}#actions button,select{font-size:12px;padding:7px}#actions select{max-width:98px}#stats div{padding:0 8px}#stats small{font-size:11px}#info{padding:9px 12px;width:calc(100% - 20px)}#info p{margin:4px 0}#log{display:none}#inspect{bottom:202px;padding:8px 12px}#tools{top:183px}#telemetry{left:12px}#studio{padding:13px}#guide{padding:10px 12px}}
+#tools button[aria-pressed=true]{background:#35605b;color:#ffdf9f}
+#identity{color:#f6f1de;padding:24px;width:min(458px,95vw);border:var(--edge);max-height:94vh;overflow:auto}
+#identity::backdrop{background:#091b1db0;backdrop-filter:blur(3px)}
+#identity h2{font-size:21px;letter-spacing:.12em}
+#identity p{color:#bed1c6;margin:10px 0 19px;font-size:13px}
+#nickname{display:block;background:#0d2022;border:var(--edge);width:100%;padding:10px 12px;border-radius:6px;margin:6px 0 14px}
+#patterns{margin:0 0 13px;padding:0;border:none}
+#flags{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:7px}
+#flags label{display:flex;align-items:center;flex-direction:column;background:#0e2223;border:1px solid #77999542;border-radius:7px;padding:7px 3px;cursor:pointer;font-size:12px;position:relative}
+#flags input{position:absolute;opacity:0;left:30%;top:40%}
+#flags label:has(input:checked){border-color:var(--gold);background:#40513f;color:var(--gold)}
+#flags label:has(input:focus-visible){outline:2px solid var(--gold)}
+#flags b{background:var(--tint);color:#13312d;clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%);height:37px;width:32px;text-align:center;line-height:31px;font-size:18px;font-family:serif;margin-bottom:3px}
+#identity .row{justify-content:flex-end}
+#formError{color:#ffc38b;min-height:23px;font-size:13px}
+#execution{display:block;color:#96dcc4;margin:5px 0}
+#telemetry{background:#102422dd;border:var(--edge);border-radius:5px;padding:5px 8px;bottom:6px;max-width:95vw}
+#guide,#info,#inspect{bottom:42px}
+#guide{max-width:280px}
+@media(max-width:580px){#telemetry{font-size:10px;padding:4px;left:8px}#guide,#info{bottom:45px}#inspect{bottom:238px}#info .row{flex-wrap:wrap}}
+.panel{border-radius:4px;border:1px solid #d7bb81a3;background:linear-gradient(110deg,#162624f5,#182628ed),#253832;box-shadow:inset 0 0 0 3px #161e1b,inset 0 0 0 4px #ad935f5e,0 4px 13px #14231b55}
+.brand svg{color:#fff2c9;background:#b43823;border:2px solid #c4452a;box-shadow:0 0 0 1px #eb9673;transform:rotate(-4deg)}
+h1,h2,#stats b,.primary,#tools button{font-family:"Songti SC","STSong","SimSun",serif;font-weight:700}
+button,.button,select{border-radius:3px}
+button.primary{background:#b3402d;color:#fff2ca;border-color:#fcaa78;box-shadow:inset 0 0 0 2px #9b3426}
+#tools button[aria-pressed=true]{background:#98402d;color:#ffe4b4}
+#tools{padding:7px}
+#actions{padding:8px}
+#guide h2:before{content:"◆";font-size:11px;color:#e97554;margin-right:9px}
+#info .row h2{overflow-wrap:anywhere}
+@media(max-width:580px){#actions{padding:5px}#tools{padding:4px}}
+#info{width:min(365px,calc(100vw - 20px));max-height:calc(100dvh - 168px);overflow:auto}
+#stock{display:grid;grid-template-columns:repeat(5,1fr);margin:12px 0;border-block:var(--edge);padding:9px 0}
+#stock div{display:grid;text-align:center;border-right:var(--edge)}#stock div:last-child{border:none}
+#stock b{font-size:16px;color:#fbe7b8}#stock span{font-size:11px;color:#8adbc0}#stock .loss,#alert{color:#f99a78}
+#info small{display:block}#domain{color:#e9c994}#info details{font-size:12px;margin:7px 0}summary{cursor:pointer;color:#c6d6c9}
+#legend{position:fixed;top:107px;left:20px;padding:11px 14px;max-width:238px;pointer-events:none;font-size:12px}
+#legend i{width:10px;height:10px;display:inline-block;border:1px solid #ffffff44;margin-right:4px}
+#legend div{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:5px}
+@media(max-width:870px){#legend{top:147px;left:10px}#info{max-height:48dvh}}
+@media(max-width:580px){#legend{top:174px;padding:6px 10px;max-width:210px}#info{max-height:38dvh}#inspect{bottom:calc(38dvh + 51px)}#stock{padding:3px 0;margin:4px 0}#tools{top:170px}}
+#minimap{position:fixed;inset:auto 20px 42px auto;width:clamp(162px,17vw,238px);height:auto;cursor:crosshair;touch-action:none;outline:3px solid #172522}
+#minimap:not([hidden])~#inspect{bottom:calc(59px + clamp(119px,12.5vw,175px));pointer-events:none}
+@media(max-width:870px){
+  #minimap{width:135px;right:10px}
+}
+@media(max-width:650px) and (orientation:portrait){
+  #tools{top:142px;left:10px;right:auto;display:flex;padding:4px;gap:2px}
+  #tools button{min-width:34px;padding:6px}
+  #legend{top:198px}
+  #minimap{width:112px;top:198px;bottom:auto}
+  #minimap:not([hidden])~#inspect{bottom:calc(38dvh + 51px)}
+}
+@media(max-height:540px){
+  #minimap{display:none}
+  #minimap:not([hidden])~#inspect{bottom:42px}
+}
+</style>
+<canvas id="field"></canvas><div id="shade"></div>
+<header>
+<div class="panel brand"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><rect x="2" y="2" width="44" height="44"/><path d="M10 11v11h27V11M24 7v15M12 29q5 3-1 11m10-13q6 4 1 13m10-13q6 4 1 13"/></svg><div><h1>山河争衡</h1><small id="status">正在连接</small></div></div>
+<div class="panel" id="stats"><div><small>存活势力</small><b>—</b></div><div><small>部队与工人</small><b>—</b></div><div><small>建筑</small><b>—</b></div><div><small>累计训练</small><b>—</b></div><div><small>战损</small><b>—</b></div></div>
+<nav class="panel" id="actions"><select id="players" aria-label="定位玩家"><option value="0">全图观战</option></select><button id="battle">交战处</button><button id="join" class="primary">加入战局</button></nav>
+</header>
+<nav id="tools" class="panel"><button id="all">全图</button><button id="influence" aria-pressed="true" title="实际控制区，斜线表示断供">领土</button><button id="resources" aria-pressed="false">资源</button><button id="more" aria-label="放大">＋</button><button id="less" aria-label="缩小">−</button><button id="rotate" aria-label="旋转" title="右键拖动调整视角">↻</button></nav>
+<section id="legend" class="panel" hidden><h2>资源分布</h2><div id="swatches"></div><small>斜线为断供区 · 悬停查看地块</small></section>
+<canvas id="minimap" class="panel" width="512" height="376" hidden aria-label="领土小地图" title="点击或拖动定位 · 白框表示视野"></canvas>
+<section id="guide" class="panel"><h2>神州战场</h2><small>悬停查看地块信息，点击领土放大。深浅双线标出国界，斜纹表示断供。</small><small>滚轮缩放，左键平移，右键旋转。放大后可点击小地图定位。</small><button id="guideCopy" aria-live="polite">复制 AI 提示词</button><small>发给 AI 生成策略文件，加入战局后上传。</small></section>
+<section id="info" class="panel" hidden><div class="row"><h2 id="name"></h2><button id="edit" class="primary" hidden>上传策略</button></div>
+<div id="stock" title="库存与上个五秒周期净产量"></div><small id="domain"></small><small id="people"></small><small id="alert"></small>
+<p id="army"></p><details><summary>建筑与生产</summary><p id="buildings"></p></details><small id="production"></small><small id="execution"></small><div id="log"></div></section>
+<section id="inspect" class="panel" hidden><h2 id="object"></h2><small id="description"></small></section>
+<div id="telemetry"></div><div id="notice" hidden class="panel" role="status"></div>
+<dialog id="identity" class="panel" aria-labelledby="identityTitle">
+<form id="joinForm">
+<h2 id="identityTitle">立旗出征</h2>
+<p>随机落地，开局拥有大本营和两名工人。加入后点「上传策略」，可复制提示词让 AI 帮你写策略。首次发布前工人会待命。</p>
+<label for="nickname">玩家名字</label>
+<input id="nickname" required maxlength="12" placeholder="输入 1–12 个字" autocomplete="off">
+<fieldset id="patterns"><legend>选择旗帜</legend><div id="flags"></div></fieldset>
+<div id="formError" role="alert"></div>
+<div class="row"><button id="cancel" type="button">继续观战</button><button class="primary" id="enter" type="submit">确认加入</button></div>
+</form></dialog>
+<aside id="studio" hidden class="panel" aria-labelledby="title">
+<div class="row"><h2 id="title">上传策略</h2><button id="close">关闭</button></div>
+<p>策略文件仅供你的势力运行，其他玩家和观众无法查看。</p>
+<section>
+<h3><span>1</span>让 AI 写策略</h3>
+<p>复制提示词发给 AI，和它聊聊打法，保存它生成的 <code>strategy.js</code>。已有文件可直接上传。</p>
+<input id="request" aria-label="打法偏好（选填）" maxlength="200" placeholder="打法偏好（选填），如先发展粮木，再用骑兵突袭">
+<button id="copyPrompt" aria-live="polite">复制 AI 提示词</button>
+</section>
+<section>
+<h3><span>2</span>上传策略文件</h3>
+<input id="file" type="file" accept=".js,.wasm" hidden>
+<button id="chooseFile">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>
+<strong id="fileName">选择文件或拖到这里</strong><small id="fileSize">.js ≤ 16 KiB　·　.wasm ≤ 1 MiB</small>
+</button>
+<div id="commands" class="row"><button id="try" disabled>演练一轮</button><button id="publish" class="primary" disabled>上传并发布</button></div>
+<p id="feedback" role="status"></p>
+<p>演练只检查本轮指令。发布通过后立即生效，发布与回滚都会清空策略记忆。</p>
+<div class="row" id="versions"><small id="current"></small><button id="undo" disabled>回滚上一版</button></div>
+</section>
+<details><summary>策略接口与建筑、兵种费用</summary>
+<p>每 100 毫秒调用一次 <code>tick(state)</code>。从 <code>state.sites</code> 选址，<code>state.frontier</code> 用于扩建哨站。施工时两表为空。</p>
+<p><code>jobs</code> 按建筑编号设置工人优先级，<code>train</code> 用于征兵，<code>groups</code> 指挥分队。通过 <code>memory</code> 保留跨轮记忆。</p>
+<a id="sdk" href="/team.rs" download>下载 Rust 示例</a>
+<div id="catalog"></div></details></aside>
+<dialog id="copyHelp" class="panel" aria-labelledby="copyTitle">
+<h2 id="copyTitle">请手动复制提示词</h2><p>浏览器未允许自动复制。请复制下方已选中的文字，粘贴到 AI 对话中。</p>
+<textarea id="promptText" aria-label="AI 提示词" readonly></textarea>
+<form method="dialog"><button>关闭</button></form>
+</dialog>
+<script>/*BUNDLE*/</script>
+</html>
