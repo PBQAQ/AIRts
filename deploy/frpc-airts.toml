@@ -1,0 +1,7 @@
+[[proxies]]
+name = "AIRts"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 8791
+remotePort = 18101
+transport.useEncryption = true

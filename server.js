@@ -5,13 +5,13 @@ import {WebSocketServer} from 'ws'
 import {World} from './sim/world.js'
 import {Strategies,validateProgram,publish} from './sim/program.js'
 import {Projection,send} from './sim/network.js'
-import {seedWorld} from './sim/roster.js'
 import {login} from './sim/dynasty.js'
 import {standings} from './sim/standings.js'
 import {STEP} from './common.js'
 import {PROTOCOL} from './replication.js'
 
 const arena=process.argv.includes('--arena')
+const host=process.env.HOST||'127.0.0.1'
 const port=Number(process.env.PORT||(arena?3001:3000))
 const dir=process.env.WORLD_DIR||(arena?'data/arena':'data')
 await mkdir(dir,{recursive:true})
@@ -20,7 +20,6 @@ let save
 try{save=JSON.parse(await readFile(file,'utf8'))}catch(error){if(error.code!=='ENOENT')throw error}
 const world=new World(save)
 const strategies=new Strategies()
-if(!save)await seedWorld(world)
 let writing=Promise.resolve()
 function persist(){
   const bytes=JSON.stringify(world.serialize())
@@ -32,7 +31,7 @@ function persist(){
 }
 
 if(!save)await persist()
-const html=await readFile(new URL('./index.html',import.meta.url))
+const html=await readFile(new URL(process.argv.includes('--local')?'./index.local.html':'./index.html',import.meta.url))
 const sdk=await readFile(new URL('./sdk/team.rs',import.meta.url))
 const server=createServer((request,response)=>{
   if(request.url==='/health'){
@@ -156,7 +155,7 @@ async function cycle(){
     if(socket.own&&!socket.own.eliminated&&socket.selected!==socket.own)focus(socket,socket.own)
     socket.projection.frame(world,socket)
   }
-  if(previous!==world.revision||world.tick%50===0)persist()
+  if(previous!==world.revision||(world.teams.length&&world.tick%50===0))persist()
 }
 function schedule(){
   if(stopping)return
@@ -179,7 +178,7 @@ async function stop(){
 }
 process.on('SIGINT',stop)
 process.on('SIGTERM',stop)
-server.listen(port,'127.0.0.1',()=>{
-  console.log('山河争衡  http://127.0.0.1:'+server.address().port+'  ·  10 Hz')
+server.listen(port,host,()=>{
+  console.log('山河争衡  http://'+host+':'+server.address().port+'  ·  10 Hz')
   schedule()
 })

@@ -1,7 +1,6 @@
 import {parseArgs} from 'node:util'
 import {World} from '../sim/world.js'
-import {Strategies} from '../sim/program.js'
-import {seedWorld} from '../sim/roster.js'
+import {BenchStrategies,seedWorld} from './roster.js'
 import {Projection} from '../sim/network.js'
 import {centers,nearby,walk} from '../atlas.js'
 import {LIMIT,STEP} from '../common.js'
@@ -16,7 +15,7 @@ if(![ticks,units,clients,players].every(Number.isSafeInteger)||ticks<1||units<2|
   throw Error('请检查轮数、每方初始单位数、连接数和玩家数')
 
 const world=new World({seed:731})
-const strategies=new Strategies()
+const strategies=new BenchStrategies()
 const warmup=50
 const durations=[]
 const fixed=value=>Number(value.toFixed(2))

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>山河争衡 · 运行监控</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--paper:#ecf4f3;--dim:#9bafb6;--line:#2b414a;--sea:#76e4c0;--gold:#efc381;--red:#ff998c}
+body{margin:0;background:radial-gradient(ellipse at top right,#142e38,transparent 65%),#091318;color:var(--paper);font:15px/1.5 system-ui,sans-serif;min-height:100vh;font-variant-numeric:tabular-nums}
+main{width:min(960px,92%);margin:auto;padding:28px 0 44px}
+nav,header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+a,button{font:inherit;font-size:14px;color:var(--paper);text-decoration:none}
+a:hover{color:var(--sea)}
+button{border:1px solid #3c5560;background:#18303b;border-radius:8px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--sea)}
+button:disabled{opacity:.6}
+header{padding:34px 0 24px}
+h1,h2,p{margin:0}
+h1{font:600 clamp(30px,5vw,42px)/1.4 "Songti SC",SimSun,serif;letter-spacing:.08em}
+h2{font-size:17px;font-weight:600}
+p,footer,small,dt{color:var(--dim);font-size:13px}
+.eyebrow{letter-spacing:.16em;color:var(--gold);font-size:12px;font-weight:650}
+#state,.signal{color:var(--dim);display:flex;gap:8px;align-items:center}
+[data-ok="true"]{color:var(--sea)!important}
+[data-ok="false"]{color:var(--red)!important}
+#state:before,.signal:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 12px currentColor}
+section,article{border:1px solid var(--line);background:#102129;border-radius:15px;padding:24px}
+.paths{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}
+.paths p{margin:4px 0 20px}
+.latency{font:500 26px ui-monospace,monospace}
+.samples{display:flex;gap:3px;margin-top:15px;height:27px;align-items:end}
+.samples i{flex:1;height:5px;background:currentColor;border-radius:2px;color:var(--line)}
+section{position:relative;overflow:hidden}
+svg{position:absolute;right:0;top:0;width:53%;opacity:.36;pointer-events:none}
+section>*:not(svg){position:relative}
+dl{display:grid;grid-template-columns:repeat(4,1fr);gap:20px 14px;margin:22px 0 0}
+dd{margin:4px 0 0;font-size:clamp(19px,3vw,30px);font-weight:550;overflow-wrap:anywhere}
+dl>div:first-child dd{color:var(--sea)}
+.divider{margin-top:22px;padding-top:19px;border-top:1px solid var(--line)}
+.divider dd{font-size:20px}
+footer{margin-top:18px}
+#session{color:var(--gold)}
+@media(max-width:620px){
+ main{padding:16px 0 28px}
+ header{padding:22px 0 16px}
+ section,article{padding:17px}
+ .paths{grid-template-columns:1fr;gap:12px;margin:12px 0}
+ dl{grid-template-columns:repeat(2,1fr);gap:14px}
+ .paths p{margin-bottom:10px}
+}
+</style>
+<main>
+  <nav><a href="/">← NAS 首页</a><button id="refresh">立即刷新</button></nav>
+  <header>
+    <div><p class="eyebrow">AIRTS / 运行监控</p><h1>山河争衡</h1></div>
+    <div id="state" role="status">检测中</div>
+  </header>
+  <section>
+    <svg viewBox="0 0 460 142" fill="none" stroke="#478d8c" aria-hidden="true">
+      <defs><path id="ridge" d="M0 126Q35 120 62 96T113 78Q131 76 170 37T240 21Q271 55 298 47T362 16T460 5"/></defs>
+      <use href="#ridge"/><use href="#ridge" y="8"/><use href="#ridge" y="16"/><use href="#ridge" y="24"/><use href="#ridge" y="32"/><use href="#ridge" y="40"/><use href="#ridge" y="48"/><use href="#ridge" y="56"/>
+    </svg>
+    <div class="row"><h2 id="era">战局概况</h2><small id="source"></small></div>
+    <dl>
+      <div><dt>实时连接</dt><dd id="connections">—</dd></div>
+      <div><dt>存活势力</dt><dd id="active">—</dd></div>
+      <div><dt>运行中策略</dt><dd id="scripts">—</dd></div>
+      <div><dt>内置 AI</dt><dd id="ai">—</dd></div>
+    </dl>
+    <dl class="divider">
+      <div><dt>模拟轮次</dt><dd id="tick">—</dd></div>
+      <div><dt>部队与工人</dt><dd id="units">—</dd></div>
+      <div><dt>建筑</dt><dd id="buildings">—</dd></div>
+      <div><dt>击杀</dt><dd id="kills">—</dd></div>
+    </dl>
+  </section>
+  <div class="paths">
+    <article id="local">
+      <div class="row"><h2>NAS 直连</h2><small class="signal">检测中</small></div>
+      <p>本机 Docker 服务</p>
+      <div class="latency">—</div><div class="samples" aria-hidden="true"></div>
+    </article>
+    <article id="public">
+      <div class="row"><h2>西安公网</h2><small class="signal">检测中</small></div>
+      <p>HTTPS 经 FRP 返回 NAS</p>
+      <div class="latency">—</div><div class="samples" aria-hidden="true"></div>
+    </article>
+  </div>
+  <p>每 10 秒检测一次。色条从左到右记录本页最近 30 次请求，条越高耗时越长，红色表示失败。</p>
+  <footer><span id="updated"></span><a href="https://airts.seannashome.top/" target="_blank" rel="noopener noreferrer">打开战场 ↗</a></footer>
+  <p><a hidden href="/login" id="session">登录已过期，请重新登录 NAS</a></p>
+</main>
+<script type="module">
+const byId=id=>document.getElementById(id)
+const routes=['local','public']
+for(const route of routes){
+  const bars=byId(route).querySelector('.samples')
+  for(let count=0;count<30;count++)bars.append(document.createElement('i'))
+}
+async function probe(route){
+  const panel=byId(route)
+  const signal=panel.querySelector('.signal')
+  const start=performance.now()
+  let data,elapsed
+  try{
+    const response=await fetch('/airts/'+route,{cache:'no-store',signal:AbortSignal.timeout(6500)})
+    if(response.redirected){
+      byId('session').hidden=false
+      throw Error('需要登录')
+    }
+    if(!response.ok)throw Error('HTTP '+response.status)
+    const value=await response.json()
+    if(!Number.isFinite(value.tick))throw Error('响应异常')
+    data=value
+    elapsed=Math.round(performance.now()-start)
+    signal.textContent='正常'
+  }catch(error){
+    signal.textContent=error.name==='TimeoutError'?'超时':error.name==='Error'?error.message:'无法连接'
+  }
+  signal.dataset.ok=Boolean(data)
+  panel.querySelector('.latency').textContent=data?elapsed+' ms':'—'
+  const bars=panel.querySelector('.samples')
+  const bar=bars.firstElementChild
+  bar.dataset.ok=Boolean(data)
+  bar.style.height=(data?Math.min(27,6+elapsed/25):27)+'px'
+  bars.append(bar)
+  return data
+}
+async function refresh(){
+  const button=byId('refresh')
+  if(button.disabled||document.hidden)return
+  button.disabled=true
+  byId('session').hidden=true
+  try{
+    const [local,remote]=await Promise.all(routes.map(probe))
+    const data=local||remote
+    byId('state').dataset.ok=Boolean(local&&remote)
+    byId('state').textContent=local&&remote?'两条链路正常':local?'公网异常':remote?'本机探测异常':'无法获取状态'
+    byId('era').textContent=data?'第 '+data.era+' 纪元':'战局概况'
+    byId('source').textContent=data?(local?'本机数据':'公网数据')+' · 目标 '+data.hz+' Hz':'暂无数据'
+    for(const item of document.querySelectorAll('dd')){
+      item.textContent=data?.[item.id]?.toLocaleString('zh-CN')??'—'
+    }
+    byId('updated').textContent='上次检测 '+new Date().toLocaleTimeString('zh-CN',{hour12:false})
+  }finally{button.disabled=false}
+}
+byId('refresh').onclick=refresh
+document.addEventListener('visibilitychange',refresh)
+setInterval(refresh,10000)
+refresh()
+</script>
+</html>

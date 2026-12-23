@@ -181,6 +181,11 @@ export class World {
   }
   validateSite(team,point){return validateSite(this,team,point)}
   async step(strategies,now=Date.now()){
+    if(!this.teams.length){
+      this.tick++
+      this.era.start=this.tick
+      return
+    }
     if(expirePlayers(this,now)){
       this.reindex()
       this.refresh()

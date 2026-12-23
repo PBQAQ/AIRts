@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises'
 import {compileFunction} from 'node:vm'
 import {STATS,square} from '../common.js'
 
-const source=(await readFile(new URL('../strategies/commander.js',import.meta.url),'utf8')).replaceAll('\r\n','\n')
+const source=(await readFile(new URL('./commander.js',import.meta.url),'utf8')).replaceAll('\r\n','\n')
 const original=source.replace(/  if\(state\.exile\)\{[\s\S]*?\n  \}\n/,'')
 const withBeacon=original.replace("    if(count('depot')<2","    if(!count('beacon'))forward('beacon')\n    if(count('depot')<2")
 const commands=new Map()
@@ -11,7 +11,7 @@ export const commanderCode=style=>source.replace('const style = 0','const style 
 
 for(const template of new Set([source,original,withBeacon])){
   const run=compileFunction('"use strict";\n'+template.replace('const style = 0','const style = doctrine')+
-    '\nreturn tick(state)',['state','doctrine'],{filename:'strategies/commander.js'})
+    '\nreturn tick(state)',['state','doctrine'],{filename:'bench/commander.js'})
   for(let style=0;style<5;style++){
     const code=template.replace('const style = 0','const style = '+style)
     const decide=state=>run(state,style)

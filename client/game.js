@@ -10,7 +10,8 @@ import {terrain,colors,names,tile} from '../atlas.js'
 const ui=id=>document.getElementById(id)
 const canvas=ui('field')
 const scoreboard=[...document.querySelectorAll('#stats b')]
-const key='realms.rts.1'
+const address=LIVE_URL||((location.protocol==='https:'?'wss://':'ws://')+location.host+'/live')
+const key=LIVE_URL?'realms.rts.1.'+address:'realms.rts.1'
 let scene,minimap,socket,own,focus,stats,studio,ranks,players=[],selectedId=null,hover=null
 let openingStrategy
 const encoder=new TextEncoder()
@@ -167,10 +168,7 @@ function applyFrame(frame){
 }
 
 function connect(){
-  const local=location.protocol==='file:'
-  const host=local?'127.0.0.1:3000':location.host
-  ui('sdk').href=local?'http://'+host+'/team.rs':'/team.rs'
-  const connection=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+host+'/live')
+  const connection=new WebSocket(address)
   socket=connection
   let receiver=new FrameReader(),recovering=false,watchdog
   const arm=()=>{

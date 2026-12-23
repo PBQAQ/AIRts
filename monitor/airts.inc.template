@@ -1,0 +1,48 @@
+location = /airts {
+    return 302 /airts/;
+}
+location = /_airts_auth {
+    internal;
+    proxy_pass http://127.0.0.1:8099/stats.json;
+    proxy_pass_request_body off;
+    proxy_pass_request_headers off;
+    proxy_set_header Content-Length "";
+    proxy_set_header Cookie $http_cookie;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_intercept_errors on;
+    error_page 302 = @airts_signed_out;
+}
+location @airts_signed_out {
+    return 401;
+}
+location @airts_login {
+    return 302 /login;
+}
+location ^~ /airts/ {
+    if ($host !~* "^(@NAS_HOSTS@)$") { return 403; }
+    @ALLOW_PRIVATE@
+    deny all;
+    satisfy all;
+    auth_request /_airts_auth;
+    error_page 401 = @airts_login;
+    limit_except GET { deny all; }
+    root /usr/share/nginx/html;
+    index index.html;
+    add_header Cache-Control "no-store" always;
+    proxy_pass_request_body off;
+    proxy_pass_request_headers off;
+    proxy_connect_timeout 2s;
+    proxy_read_timeout 4s;
+    location = /airts/local {
+        proxy_pass http://127.0.0.1:8791/health;
+    }
+    location = /airts/public {
+        proxy_pass https://@VPS_IP@/health;
+        proxy_set_header Host airts.seannashome.top;
+        proxy_ssl_name airts.seannashome.top;
+        proxy_ssl_server_name on;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 3;
+    }
+}

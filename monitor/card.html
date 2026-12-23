@@ -1,0 +1,24 @@
+  <a class="box svc" data-svc="airts" href="/airts/" title="山河争衡 · 战局与链路监控">
+   <div class="ic">山</div><div><div class="nm">AIRTS</div><div class="ds">山河争衡 · 监控</div></div>
+   <div class="eps"><span class="ep" data-route="local"><i></i>LAN</span><span class="ep" data-route="public"><i></i>WAN</span></div>
+  </a>
+  <script type="module">
+  const card = document.querySelector('[data-svc="airts"]')
+  async function checkAirts(){
+    if(document.hidden)return
+    const probes = [...card.querySelectorAll('[data-route]')].map(async lamp=>{
+      let ready=false
+      try{
+        const response=await fetch('/airts/'+lamp.dataset.route,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6500)})
+        ready=response.ok&&Number.isFinite((await response.json()).tick)
+      }catch{}
+      lamp.classList.toggle('on',ready)
+      lamp.title=(lamp.dataset.route==='local'?'NAS 直连':'西安公网')+(ready?'正常':'不可用')
+      return ready
+    })
+    card.classList.toggle('off',!(await Promise.all(probes)).some(Boolean))
+  }
+  checkAirts()
+  setInterval(checkAirts,60000)
+  document.addEventListener('visibilitychange',checkAirts)
+  </script>

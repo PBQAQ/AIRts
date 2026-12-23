@@ -1,7 +1,5 @@
 import {Worker} from 'node:worker_threads'
 import {World,record} from './world.js'
-import {commanderFor,commanderView} from './commanders.js'
-import {sanitize} from './players.js'
 import {CONSTRUCTIBLE,TYPES,JS_MAX_BYTES,WASM_MAX_BYTES} from '../common.js'
 
 export function program(input){
@@ -125,8 +123,6 @@ export function wasmInputs(state){
 
 export class Strategies {
   lanes=[]
-  commander=commanderFor
-  commanderView=commanderView
   run(program,state,preview=false){
     if(!this.lanes.length)this.lanes=[new Lane(),new Lane()]
     const lane=this.lanes.reduce((first,other)=>first.jobs.length+Number(!!first.busy)<=other.jobs.length+Number(!!other.busy)?first:other)
@@ -134,14 +130,6 @@ export class Strategies {
   }
   async decide(team,state){
     const result=await this.run(team.program,state)
-    return this.finish(team,state.tick,result)
-  }
-  decideCommander(team,state,command){
-    let result
-    try{
-      const output=command(state)
-      result={actions:sanitize(output),memory:output.memory}
-    }catch(error){result={error:error.message}}
     return this.finish(team,state.tick,result)
   }
   finish(team,tick,result){

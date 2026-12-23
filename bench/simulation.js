@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import {World} from '../sim/world.js'
-import {Strategies,validateProgram,wasmInputs} from '../sim/program.js'
-import {seedWorld} from '../sim/roster.js'
+import {validateProgram,wasmInputs} from '../sim/program.js'
+import {BenchStrategies,seedWorld} from './roster.js'
 import {Projection} from '../sim/network.js'
 import {FrameReader} from '../replication.js'
 import {CONSTRUCTIBLE,TYPES} from '../common.js'
 
 const world=new World({seed:731})
-const strategies=new Strategies()
+const strategies=new BenchStrategies()
 const clean=value=>JSON.parse(JSON.stringify(value))
 
 function spectator(){

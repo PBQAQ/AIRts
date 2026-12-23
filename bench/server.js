@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import {Strategies} from '../sim/program.js'
-import {seedWorld} from '../sim/roster.js'
+import {BenchStrategies,seedWorld} from './roster.js'
 import {World} from '../sim/world.js'
 import {Projection,statistics} from '../sim/network.js'
 import {FrameReader} from '../replication.js'
@@ -10,7 +9,7 @@ import {Influence} from '../client/influence.js'
 import {STEP} from '../common.js'
 
 const world=new World({seed:731})
-const strategies=new Strategies()
+const strategies=new BenchStrategies()
 const warmup=50,length=600
 const rate=bytes=>bytes/(length*STEP/1000)/1024
 const durations=[]

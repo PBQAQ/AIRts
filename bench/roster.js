@@ -1,5 +1,19 @@
-import {commanderCode} from './commanders.js'
-import {publish,program} from './program.js'
+import {commanderCode,commanderFor,commanderView} from './commanders.js'
+import {Strategies,publish,program} from '../sim/program.js'
+import {sanitize} from '../sim/players.js'
+
+export class BenchStrategies extends Strategies {
+  commander=commanderFor
+  commanderView=commanderView
+  decideCommander(team,state,command){
+    let result
+    try{
+      const output=command(state)
+      result={actions:sanitize(output),memory:output.memory}
+    }catch(error){result={error:error.message}}
+    return this.finish(team,state.tick,result)
+  }
+}
 
 const roster=[
   ['苍松行者','青龙',0],['西风游侠','玄武',1],['飞鹤明月','白鹤',2],

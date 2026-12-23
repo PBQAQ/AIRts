@@ -13,7 +13,7 @@ const dir=await mkdtemp(join(tmpdir(),'pinewatch-test-'))
 let server,address
 const clients=new Set()
 async function start(){
-  server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'0',WORLD_DIR:dir},stdio:['ignore','pipe','inherit']})
+  server=spawn(process.execPath,['server.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'0',WORLD_DIR:dir},stdio:['ignore','pipe','inherit']})
   const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(10000)})
   address=line.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0]
 }
@@ -63,14 +63,16 @@ async function connect(key,focus){
   return {socket,send,read,reader,frame,reply}
 }
 
-function snapshot(frame,owner){
+function snapshot(frame,owner,size=1){
   assert.ok(frame.full)
   assert.equal(frame.focus.own,owner)
   assert.equal(frame.stats.tick,frame.tick)
   assert.equal(frame.add.length,frame.stats.count+frame.stats.buildings)
-  assert.ok(frame.roster.list.length>=20&&frame.roster.mines.length>=20)
+  assert.equal(frame.roster.list.length,size)
+  assert.equal(frame.roster.mines.length,size)
+  assert.ok(frame.roster.list.every(row=>!row[4]))
   assert.ok(frame.roster.list.every(row=>Number.isFinite(row[2])&&Number.isFinite(row[3])))
-  assert.ok(frame.land.length>0)
+  assert.equal(frame.land.length>0,size>0)
   const scene=Object.create(Scene.prototype)
   scene.diff(frame)
   scene.upload(frame.positions)
@@ -89,10 +91,14 @@ function snapshot(frame,owner){
 try{
   await start()
   const first=await connect()
-  snapshot(await first.frame(),0)
+  const empty=await first.frame()
+  snapshot(empty,0,0)
+  assert.equal(empty.stats.ends-empty.tick,rules.duration)
+  assert.equal(empty.add.length,0)
   const profile={name:'断线演练',flag:'青龙'}
   const health=async()=>await (await fetch(address+'/health')).json()
   const before=await health()
+  for(const field of ['players','ai','scripts','units','buildings','runs'])assert.equal(before[field],0)
   for(const invalid of [{},{kind:'js',code:' '},{kind:'js',code:'function tick(){return null}'},
     {kind:'wasm',binary:'AGFzbQEAAAA='}]){
     first.send('join',{...profile,...invalid})

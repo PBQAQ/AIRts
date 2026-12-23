@@ -1,0 +1,15 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!index.html
+!server.js
+!atlas.js
+!codec.js
+!common.js
+!land.js
+!replication.js
+!sim/
+!sim/*.js
+!sdk/
+!sdk/team.rs

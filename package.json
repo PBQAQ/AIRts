@@ -7,18 +7,20 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "start": "node build.js && node server.js",
+    "start": "node build.js --local && node server.js --local",
     "build": "node build.js",
     "bench": "node bench/server.js",
     "bench:cpu": "node bench/cpu.js",
     "test": "node bench/locomotion.js && node bench/camps.js && node bench/dynasty.js && node bench/simulation.js && node bench/reconnect.js",
-    "battle": "node build.js && node server.js --arena",
-    "dev": "node build.js && node --watch server.js"
+    "battle": "node build.js --local && node server.js --local --arena",
+    "dev": "node build.js --local && node --watch server.js --local"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.9",
+    "three": "0.180.0"
   },
   "dependencies": {
-    "esbuild": "0.25.9",
     "quickjs-emscripten": "0.31.0",
-    "three": "0.180.0",
     "ws": "8.23.4"
   }
 }
