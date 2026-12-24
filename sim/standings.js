@@ -1,12 +1,11 @@
-import {walk} from '../atlas.js'
+import {active,country,fallNations,members,chronicle} from './nations.js'
 import {STEP} from '../common.js'
 
 const second=1000/STEP
 export const rules={
   exile:120*second, shield:45*second, ruins:180*second,
   offlineMs:24*60*60*1000,
-  hold:30*60*second, duration:60*60*second, restart:10*second,
-  required:Math.ceil(walk.reduce((total,value)=>total+value,0)*.8)
+  hold:60*second
 }
 
 export function initRecord(team,entered=true){
@@ -34,7 +33,7 @@ export function recordLife(world,team,reason){
 
 export function status(team,tick){
   if(team.inactive)return '离线退场'
-  if(team.eliminated)return team.round.entered?'已灭':'候补'
+  if(team.eliminated)return team.round.entered?team.revive?'待重生':'待投奔':'候补'
   if(team.exileUntil)return '流亡'
   if(team.shieldUntil>tick)return '保护'
   return '在战'
@@ -49,7 +48,7 @@ export function standings(world,owner){
   const rows=world.teams.map(team=>{
     const {id,name,flag,bot,round,career,life}=team
     const kills=killsOf(team)
-    return {id,name,flag,bot,life,status:status(team,world.tick),entered:round.entered,
+    return {id,name,flag,bot,life,nation:country(world,team.nation)?.name,status:status(team,world.tick),entered:round.entered,
       linked:team.linked,score:scoreOf(team),points:round.points??0,conquests:round.conquests??0,
       peak:round.peak,kills,wins:career.wins,games:career.games+Number(round.entered),
       total:career.land+round.peak,best:Math.max(career.best,round.peak),allKills:career.kills+kills}
@@ -63,37 +62,49 @@ export function standings(world,owner){
 
 export function checkVictory(world){
   const {tick,era}=world
-  const live=world.teams.filter(team=>team.round.entered&&!team.eliminated)
-  const leader=live.find(team=>team.linked>=rules.required&&
-    world.domain.controlled(team)>=rules.required)
-  if(era.leader!==(leader?.id??0)){
-    era.leader=leader?.id??0
+  fallNations(world)
+  const nations=active(world)
+  if(nations.length>=2)era.contested=true
+  const winner=nations.length===1?nations[0]:null
+  const leader=era.contested&&winner?winner.id:0
+  if(era.leader!==leader){
+    era.leader=leader
     era.since=tick
-    world.revision++
+    chronicle(world,leader?winner.name+'国独领天下，守住 60 秒即可统一':'天下再起纷争，统一中断')
   }
-  const deadline=era.start+rules.duration
-  if(!era.restart&&live.length<=1&&world.teams.filter(team=>team.round.entered).length>=2){
-    era.restart=Math.min(deadline,tick+rules.restart)
-    world.revision++
+  if(nations.length&&(!leader||tick-era.since<rules.hold))return false
+  if(!nations.length&&!era.nations.length)return false
+  const reason=winner?'一统天下':'同归于尽'
+  const victors=winner?members(world,winner.id):[]
+  const qualified=team=>team.nation===leader&&!team.inactive&&team.round.since<era.since&&
+    (!team.round.changed||era.since-team.round.since>=rules.hold)
+  const sum=value=>victors.reduce((total,team)=>total+value(team),0)
+  const contenders=world.teams.filter(team=>team.round.entered)
+  const best=value=>contenders.slice().sort((left,right)=>value(right)-value(left))[0]
+  const honors={}
+  for(const [title,value] of [['征战天下',killsOf],['开疆拓土',team=>team.round.peak],['中流砥柱',team=>team.round.defenses??0]]){
+    const top=best(value)
+    if(top&&value(top))honors[title]=top.name
   }
-  const unified=leader&&tick-era.since>=rules.hold
-  if(era.restart?tick<era.restart:!unified&&tick<deadline)return false
-  const winner=era.restart?live[0]:unified?leader:live.sort(byRank)[0]
-  const reason=!winner?'同归于尽':era.restart?'征服全境':unified?'一统天下':'限时胜利'
-  const result={era:era.number,duration:tick-era.start,winner:winner?.name??null,reason,
-    version:winner?.version??null,peak:winner?.round.peak??0,linked:winner?.linked??0,kills:winner?killsOf(winner):0,
-    score:winner?scoreOf(winner):0}
-  world.results.unshift(result)
+  if(winner){
+    const founder=world.teams[winner.founder-1]
+    if(founder&&qualified(founder))honors[winner.restored?'复国名将':winner.independent?'乱世枭雄':'开国功臣']=founder.name
+    if(winner.king)honors['一代君主']=world.teams[winner.king-1].name
+  }
+  chronicle(world,winner?winner.name+'国一统天下':reason)
+  world.results.unshift({era:era.number,duration:tick-era.start,winner:winner?.name??null,reason,
+    peak:sum(team=>team.round.peak),linked:sum(team=>team.linked),kills:sum(killsOf),
+    score:sum(scoreOf),honors,events:era.events})
   world.results.length=Math.min(world.results.length,50)
-  for(const team of world.teams){
+  for(const team of contenders){
     const {round,career}=team
-    if(!round.entered)continue
-    if(!team.eliminated)recordLife(world,team,team===winner?reason:'纪元结束')
-    if(team===winner)career.wins++
+    const won=winner&&qualified(team)
+    if(!team.eliminated)recordLife(world,team,won?reason:'纪元结束')
+    if(won)career.wins++
     career.games++
     career.land+=round.peak
     career.best=Math.max(career.best,round.peak)
-    career.kills+=round.kills+team.kills
+    career.kills+=killsOf(team)
   }
   return true
 }

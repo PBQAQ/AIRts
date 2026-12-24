@@ -2,6 +2,7 @@ import {refugeSites} from './dynasty.js'
 import {BLUEPRINT,STATS,TITLES,STOCK,LABELS,LIMIT,CYCLE,square} from '../common.js'
 import {centers,terrain,tile,occupied} from '../atlas.js'
 import {harvestStage} from './domain.js'
+import {coreDelay} from './nations.js'
 
 const affordable=(team,cost)=>Object.keys(cost).every(key=>team[key]>=cost[key])
 function spend(team,cost){
@@ -56,6 +57,22 @@ function starve(world,team,deficit,upkeep){
   world.stats.starved+=losses
   if(team.hunger===1||team.hunger%12===0)world.record(team,'缺粮 '+deficit+'，饿死 '+losses+' 名士兵')
 }
+export function regenerate(world){
+  if((world.tick+1)%(CYCLE*12))return
+  let changed=false
+  for(const key in world.wear){
+    if(!world.harvested.has(Number(key))){
+      world.wear[key]=Math.max(0,world.wear[key]-12)
+      if(!world.wear[key])delete world.wear[key]
+      changed=true
+    }
+  }
+  world.harvested.clear()
+  if(changed){
+    for(const team of world.teams)delete team.siteCache
+    world.dirty=true
+  }
+}
 function account(world,team){
   const gross={food:0,wood:0,stone:0,ore:0,coin:0}
   const {capacity,upkeep,income,wages,storage}=census(team)
@@ -68,6 +85,7 @@ function account(world,team){
       for(const key of world.domain.sources.get(item)??[]){
         const count=world.wear[key]??0
         world.wear[key]=count+1
+        world.harvested.add(key)
         if((count+1)%harvestStage===0)team.siteCache=null
       }
     }
@@ -170,6 +188,7 @@ function construct(world,team,plan){
   else{
     site.left=Math.max(0,site.left-(builder.kind==='engineer'?2:1))
     if(!site.left){
+      if(site.kind==='town')site.coreAt=world.tick+coreDelay
       world.stats.built++
       world.dirty=true
       world.record(team,TITLES[site.kind]+' 完工')

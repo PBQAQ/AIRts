@@ -9,6 +9,8 @@ import WebSocket from 'ws'
 import {PROTOCOL,FrameReader} from '../replication.js'
 import {stampClient,verifyClient} from '../release.js'
 import {Scene} from '../client/scene.js'
+import {tile,centers,spawnRadius} from '../atlas.js'
+import {square} from '../common.js'
 
 const dir=await mkdtemp(join(tmpdir(),'pinewatch-test-'))
 let server,address,clientVersion
@@ -129,7 +131,8 @@ try{
   const first=await connect()
   const empty=await first.frame()
   snapshot(empty,0,0)
-  assert.equal(empty.stats.ends-empty.tick,rules.duration)
+  assert.equal(empty.stats.nations,0)
+  assert.equal(empty.stats.victory,0)
   assert.equal(empty.add.length,0)
   const profile={name:'断线演练',flag:'青龙'}
   const health=async()=>await (await fetch(address+'/health')).json()
@@ -152,7 +155,11 @@ try{
   assert.match(blocked.text,/64/)
   assert.equal((await health()).players,0)
   const code=JSON.stringify({version:1,plans:{train:{train:['worker'],workers:3}},rules:[],default:'train'})
-  first.send('join',{...profile,kind:'rules',code})
+  const west=tile({x:220,z:244}),east=tile({x:812,z:140})
+  first.send('join',{...profile,kind:'rules',code,spawnPreference:0})
+  assert.equal((await first.reply()).type,'joinError')
+  assert.equal((await health()).players,0)
+  first.send('join',{...profile,kind:'rules',code,spawnPreference:west})
   const welcome=await first.reply()
   assert.equal(welcome.type,'welcome')
   const {own,key}=welcome
@@ -160,7 +167,23 @@ try{
   assert.equal(own,before.players+1)
   let joined
   do{joined=await first.frame()}while(joined.focus?.own!==own)
+  first.send('court')
+  const court=await first.reply()
+  assert.equal(court.own.id,own)
+  assert.equal(court.nations.length,1)
+  assert.ok(!JSON.stringify(court).includes(key))
+  assert.ok(!JSON.stringify(court).includes(code))
+  first.send('politics',{action:'auto',target:0,id:own,era:court.era})
+  assert.equal((await first.reply()).own.auto,true)
   assert.ok(joined.focus.editable)
+  assert.ok(square(joined.focus.spawn,centers[west])<=spawnRadius**2)
+  assert.equal(joined.stats.focus.spawnPreference,west)
+  for(const change of [{id:own+1,spawnPreference:east},{id:own,spawnPreference:String(east)},{id:own,spawnPreference:-1}]){
+    first.send('setSpawnPreference',change)
+    assert.ok((await first.reply()).error)
+  }
+  first.send('setSpawnPreference',{id:own,spawnPreference:east})
+  assert.deepEqual(await first.reply(),{type:'spawnPreference',spawnPreference:east})
   assert.equal(joined.stats.focus.kind,'rules')
   assert.equal(joined.stats.focus.version,1)
   assert.equal(joined.stats.focus.runs,1)
@@ -187,12 +210,17 @@ try{
   const viewed=await viewer.frame()
   snapshot(viewed,0)
   assert.equal(viewed.focus.id,own)
+  assert.ok(!('spawnPreference' in viewed.stats.focus))
+  viewer.send('setSpawnPreference',{id:own,spawnPreference:west})
+  assert.ok((await viewer.reply()).error)
   assert.ok(!JSON.stringify(viewed).includes(key))
   assert.ok(!JSON.stringify(viewed).includes(code))
   await viewer.frame()
   const resumed=await connect(key)
   const restored=await resumed.frame()
   snapshot(restored,own)
+  assert.equal(restored.stats.focus.spawnPreference,east)
+  assert.deepEqual(restored.focus.spawn,joined.focus.spawn)
   assert.ok(restored.tick>joined.tick)
   await resumed.read()
   await assert.rejects(resumed.frame(),/序列/)
@@ -213,6 +241,7 @@ try{
   snapshot(latest,own)
   assert.ok(latest.tick>replacement.tick)
   assert.deepEqual(latest.focus.spawn,restored.focus.spawn)
+  assert.equal(latest.stats.focus.spawnPreference,east)
   await stop()
   const file=join(dir,'realms.json')
   const saved=JSON.parse(await readFile(file,'utf8'))
@@ -221,13 +250,15 @@ try{
   assert.equal(saved.teams[own-1].version,3)
   saved.teams[own-1].kills=17
   saved.teams[own-1].round.peak=230
-  saved.era.start=saved.tick-rules.duration+1
+  Object.assign(saved.era,{contested:true,leader:saved.teams[own-1].nation,since:saved.tick-rules.hold+1})
   await writeFile(file,JSON.stringify(saved))
   for(const attempt of [1,2]){
     await start()
     const client=await connect(key)
     const firstFrame=await client.frame()
     assert.equal(firstFrame.focus.own,own)
+    assert.equal(firstFrame.stats.focus.spawnPreference,east)
+    assert.ok(square(firstFrame.focus.spawn,centers[east])<=spawnRadius**2)
     client.send('standings')
     let response
     do{response=await client.read()}while(response instanceof ArrayBuffer)
@@ -266,15 +297,17 @@ try{
   const back=await returning.frame()
   assert.equal(back.focus.own,own)
   assert.ok(back.roster.list.some(row=>row[0]===own))
-  assert.equal(back.stats.focus.waiting,null)
-  assert.equal(back.stats.focus.eliminated,true)
+  assert.ok(!back.stats.focus.eliminated||back.stats.focus.waiting!=null)
+  returning.send('setSpawnPreference',{id:own,spawnPreference:null})
+  assert.deepEqual(await returning.reply(),{type:'spawnPreference',spawnPreference:null})
   await stop()
   const recovered=JSON.parse(await readFile(file,'utf8')).teams[own-1]
+  assert.equal(recovered.spawnPreference,null)
   assert.ok(!recovered.inactive)
   assert.ok(recovered.lastSeenAt>retired.lastSeenAt)
   assert.equal(recovered.program.code,code)
   assert.equal(recovered.history.length,retired.history.length)
-  console.log('超时退场、旁观不续期、原身份重连后等待下一纪元通过')
+  console.log('超时退场、旁观不续期、原身份重新起兵通过')
   console.log('WebSocket 入局、断线恢复、旁观权限、缺帧重同步、存档重启通过')
 }finally{
   await stop()

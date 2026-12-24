@@ -3,6 +3,7 @@ import {centers,nearby,terrain,tile,walk} from '../atlas.js'
 import {randomHome} from './terrain.js'
 import {recordLife,rules} from './standings.js'
 import {resetFront} from './front.js'
+import {arrival,cores,country,enlist,fallNations,found,members,chronicle,coreDelay} from './nations.js'
 
 export function resetArmy(team,tick){
   Object.assign(team,{units:[],buildings:[],memory:{},failures:0,lastTick:null,last:'',
@@ -12,27 +13,40 @@ export function resetArmy(team,tick){
   delete team.lastHitBy
   delete team.eliminatedBy
   delete team.waiting
+  delete team.revive
+  delete team.bid
+  delete team.vote
+  delete team.support
+  delete team.siteCache
 }
 
-export function deploy(world,team){
-  if(team.inactive||team.round.entered||world.era.restart)return false
-  const choice=randomHome(world)
+export function deploy(world,team,destination=team.nation){
+  if(team.inactive||!team.eliminated)return false
+  const returning=team.round.entered
+  const nation=returning?country(world,destination):arrival(world,team)
+  const anchors=nation?cores(world,nation.id,true):[]
+  if(returning&&(!nation||nation.fallen||!anchors.length))return false
+  if(nation&&!returning&&!anchors.length)anchors.push(...members(world,nation.id).map(other=>other.spawn))
+  const choice=randomHome(world,team.spawnPreference,anchors,returning)
   if(!choice)return false
   const {home,mine}=choice
   if(mine)world.mines.push({id:world.mines.length+1,...mine,rich:false})
   resetArmy(team,world.tick)
+  if(!returning||destination!==team.nation)enlist(world,team,nation??found(world,team))
   Object.assign(team,{spawn:home,food:72,wood:105,stone:16,ore:8,coin:65,population:10,
     eliminated:false,shieldUntil:world.tick+rules.shield})
   team.round.entered=true
   team.life++
   const hq={id:world.next++,owner:team.id,kind:'hq',...home,hp:BLUEPRINT.hq.hp,left:0,queue:0,ready:0}
+  if(returning)hq.camp=true
+  else if(nation&&world.tick-world.era.start>rules.shield)hq.coreAt=world.tick+coreDelay
   team.buildings.push(hq)
   world.recruit(team,'worker',hq)
   world.recruit(team,'worker',hq)
   world.reindex()
   world.refresh()
   world.revision++
-  world.record(team,'第 '+world.era.number+' 纪元 · 第 '+team.life+' 代立国')
+  world.record(team,country(world,team.nation).name+'国 · 第 '+team.life+' 代起兵')
   return true
 }
 
@@ -41,7 +55,8 @@ export function login(world,team,now=Date.now()){
   if(!team.inactive)return
   delete team.inactive
   if(!team.round.entered)team.waiting=world.tick
-  world.record(team,team.round.entered?'本纪元已参战，等待下一纪元':'已重新登录，等待入场')
+  else if(!country(world,team.nation)?.fallen)team.revive=true
+  world.record(team,team.round.entered?'正在寻找本国城池，可在列国中投奔':'已重新登录，等待入场')
   world.revision++
 }
 
@@ -56,6 +71,7 @@ export function expirePlayers(world,now=Date.now()){
       world.projectiles=world.projectiles.filter(shot=>shot.owner!==team.id)
     }
     delete team.waiting
+    delete team.revive
     team.inactive=true
     world.record(team,'离线超过 24 小时，已退出战局')
     world.revision++
@@ -64,8 +80,14 @@ export function expirePlayers(world,now=Date.now()){
   return changed
 }
 
-function eliminate(world,team){
-  recordLife(world,team,team.exileUntil?'流亡失败':'全军覆没')
+function eliminate(world,team,reason){
+  recordLife(world,team,reason??(team.exileUntil?'流亡失败':'全军覆没'))
+  team.round.kills+=team.kills
+  team.kills=0
+  team.revive=true
+  delete team.bid
+  delete team.vote
+  delete team.support
   team.eliminated=true
   team.eliminatedBy=team.lastHitBy
   const victor=world.teams[team.lastHitBy-1]
@@ -83,9 +105,25 @@ function eliminate(world,team){
   team.last=''
   for(const key of STOCK)team[key]=0
   world.projectiles=world.projectiles.filter(shot=>shot.owner!==team.id)
-  world.record(team,'势力灭亡，战绩已保留，下一纪元自动入场')
+  world.record(team,'此代战绩已保留，正在寻找重生据点')
   world.revision++
   world.dirty=true
+}
+
+export function surrender(world,team){
+  if(!team.exileUntil)throw Error('只有流亡时可放弃残部')
+  eliminate(world,team,'放弃残部')
+  world.reindex()
+  world.refresh()
+  recover(world,true)
+}
+
+export function recover(world,immediate){
+  fallNations(world)
+  if(!immediate&&world.tick%50)return
+  for(const team of world.teams){
+    if(team.revive&&deploy(world,team))chronicle(world,team.name+' 在'+country(world,team.nation).name+'国重整旗鼓')
+  }
 }
 
 export function refugeSites(world,team){
@@ -141,7 +179,7 @@ export function nextInLine(world){
 
 export function newEra(world){
   const {tick}=world
-  world.era={number:world.era.number+1,start:tick,leader:0}
+  world.era={number:world.era.number+1,start:tick,leader:0,nations:[],events:[]}
   world.ruins=[]
   world.mines=[]
   world.shots=[]
@@ -149,8 +187,19 @@ export function newEra(world){
   world.battle=null
   for(const key of Object.keys(world.stats))world.stats[key]=0
   const order=world.teams.slice().sort((first,last)=>(first.waiting??Infinity)-(last.waiting??Infinity))
+  const returning=order.findIndex(team=>team.waiting==null)
+  if(returning>=0&&order.some(team=>!team.inactive&&team.spawnPreference!=null)){
+    for(let index=order.length-1;index>returning;index--){
+      const pick=returning+Math.floor(world.random()*(index-returning+1))
+      const team=order[index]
+      order[index]=order[pick]
+      order[pick]=team
+    }
+  }
   for(const team of order){
     resetArmy(team,tick)
+    delete team.nation
+    delete team.loyalUntil
     team.round={entered:false,peak:0,kills:0}
     if(!team.inactive)team.waiting=tick
   }

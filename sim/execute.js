@@ -2,7 +2,7 @@ import {BUILDINGS,CONSTRUCTIBLE,TYPES,STRATEGY_MAX_BYTES,LIMIT} from '../common.
 
 const defaults={food:35,wood:30,stone:10,ore:8,coin:20,units:10,age:450}
 const signals=[...Object.keys(defaults),'shield','exile','lowPower']
-const commands=['build','train','workers','attack','send','priority','rally','farm']
+const commands=['build','train','workers','attack','send','priority','rally','farm','diplomacy']
 
 function object(value,label,keys){
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error(label+' 应为对象')
@@ -24,7 +24,8 @@ function plan(value){
   for(const key of ['workers','send','farm'])if(key in value)number(value[key],key,LIMIT)
   if('attack' in value&&!['nearest','weakest'].includes(value.attack))throw Error('attack 只支持 nearest 或 weakest')
   if('priority' in value&&![...BUILDINGS,...TYPES].includes(value.priority))throw Error('priority 类型无效')
-  if('rally' in value&&!['home','west','east'].includes(value.rally))throw Error('rally 只支持 home、west 或 east')
+  if('rally' in value&&!['home','west','east','support'].includes(value.rally))throw Error('rally 只支持 home、west、east 或 support')
+  if('diplomacy' in value&&!['balance','independent','defect','restore','claim'].includes(value.diplomacy))throw Error('外交计划无效')
   if(value.build){
     const counts=new Map()
     const goals=value.build.map(kind=>{

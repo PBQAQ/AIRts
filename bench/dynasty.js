@@ -7,7 +7,9 @@ import {statistics} from '../sim/network.js'
 import {publish,program as compile} from '../sim/program.js'
 import {combat,march} from '../sim/combat.js'
 import {economy} from '../sim/economy.js'
-import {tile,walk} from '../atlas.js'
+import {tile,walk,centers,spawnRadius} from '../atlas.js'
+import {square} from '../common.js'
+import {randomHome} from '../sim/terrain.js'
 
 const reload=world=>new World(JSON.parse(JSON.stringify(world.serialize())))
 const world=new World({seed:717})
@@ -63,10 +65,12 @@ assert.equal(first.waiting,undefined)
 assert.equal(deploy(world,first),false)
 const legacy=structuredClone(world.serialize())
 const former=legacy.teams[0]
+delete former.spawnPreference
 former.auto=true
 former.waiting=world.tick+600
 delete former.lastSeenAt
 const upgraded=new World(legacy)
+assert.equal(former.spawnPreference,null)
 assert.equal(former.waiting,undefined)
 assert.ok(Number.isFinite(former.lastSeenAt))
 assert.ok(!('auto' in former))
@@ -93,20 +97,24 @@ assert.ok(!JSON.stringify(board).includes(program.code))
 assert.equal(standings(world).history.length,0)
 assert.deepEqual(standings(reload(world)).overall,board.overall)
 assert.equal(checkVictory(world),false)
-assert.equal(eraClock(statistics(world,{})),'第 1 纪元 · 重启 00:10')
+const firstWinner=world.era.nations[second.nation-1].name
+assert.equal(eraClock(statistics(world,{})),'第 1 纪元 · '+firstWinner+'统一 01:00')
 const pending=reload(world)
-const late=pending.join({name:'候补',flag:'苍狼'})
-assert.equal(late.round.entered,false)
-for(let count=0;count<rules.restart;count++)await pending.step({})
+pending.tick+=5
+const late=pending.join({name:'增援',flag:'苍狼'})
+assert.equal(late.nation,pending.teams[1].nation)
+pending.tick+=rules.hold-6
+assert.equal(checkVictory(pending),false)
+await pending.step({})
 assert.equal(pending.era.number,2)
-assert.equal(pending.results[0].winner,second.name)
-assert.equal(pending.results[0].reason,'征服全境')
-assert.equal(late.life,1)
-assert.equal(late.career.games,0)
-world.tick+=rules.restart
+assert.equal(pending.results[0].winner,firstWinner)
+assert.equal(pending.results[0].reason,'一统天下')
+assert.equal(late.life,2)
+assert.equal(late.career.wins,0)
+world.tick+=rules.hold
 assert.equal(checkVictory(world),true)
 newEra(world)
-assert.equal(eraClock(statistics(world,{})),'第 2 纪元 · 剩余 60:00')
+assert.equal(eraClock(statistics(world,{})),'第 2 纪元 · 2 国 00:00')
 assert.ok(!first.eliminated)
 assert.equal(first.life,2)
 assert.equal(first.units.length,2)
@@ -125,15 +133,16 @@ function control(team,count){
   }
   team.linked=team.domain.size
 }
-control(first,rules.required)
+control(first,9000)
 assert.equal(checkVictory(world),false)
-world.tick+=rules.hold-1
+world.tick+=72000
 assert.equal(checkVictory(world),false)
-control(first,rules.required-1)
-assert.equal(checkVictory(world),false)
-control(first,rules.required)
+second.units=[]
+second.buildings=[]
+advanceLives(world)
 assert.equal(checkVictory(world),false)
 world.tick+=rules.hold
+const secondWinner=world.era.nations[first.nation-1].name
 assert.equal(checkVictory(world),true)
 newEra(world)
 assert.equal(first.career.wins,1)
@@ -145,24 +154,17 @@ assert.equal(first.program.code,program.code)
 assert.equal(first.versions.length,1)
 assert.equal(first.life,3)
 assert.equal(world.era.number,3)
-assert.equal(world.results[0].winner,first.name)
+assert.equal(world.results[0].winner,secondWinner)
 assert.equal(world.results[0].reason,'一统天下')
 const restored=reload(world)
 assert.deepEqual(standings(restored).overall,standings(world).overall)
-assert.equal(rules.duration,36000)
-restored.tick=restored.era.start+rules.duration-1
-assert.equal(checkVictory(restored),false)
-const expected=restored.teams[standings(restored).current[0]-1]
-const wins=expected.career.wins
+restored.tick=restored.era.start+36000
 await restored.step({decide:()=>({})})
-assert.equal(restored.era.number,4)
-assert.equal(restored.results[0].winner,expected.name)
-assert.equal(restored.results[0].reason,'限时胜利')
-assert.equal(expected.career.wins,wins+1)
-assert.equal(restored.teams[0].career.games,3)
+assert.equal(restored.era.number,3)
+assert.equal(restored.teams[0].career.games,2)
 assert.equal(restored.teams[0].career.kills,11)
-assert.equal(standings(restored).overall[0].games,4)
-assert.equal(restored.teams[0].history.length,3)
+assert.equal(standings(restored).overall[0].games,3)
+assert.equal(restored.teams[0].history.length,2)
 for(const [linked,peak,kills,winner] of [[51,60,0,2],[50,61,0,2],[50,60,6,2],[50,60,5,1]]){
   const duel=reload(restored)
   const [left,right]=duel.teams
@@ -170,10 +172,9 @@ for(const [linked,peak,kills,winner] of [[51,60,0,2],[50,61,0,2],[50,60,6,2],[50
   Object.assign(right,{linked,kills})
   left.round.peak=60
   right.round.peak=peak
-  duel.tick=duel.era.start+rules.duration
+  duel.tick=duel.era.start+72000
   assert.equal(standings(duel).current[0],winner)
-  assert.ok(checkVictory(duel))
-  assert.equal(duel.results[0].winner,duel.teams[winner-1].name)
+  assert.equal(checkVictory(duel),false)
 }
 const old=JSON.parse(JSON.stringify(restored.serialize()))
 delete old.era
@@ -188,7 +189,7 @@ assert.equal(migrated.teams[0].key,key)
 assert.equal(standings(migrated).overall.find(entry=>entry.id===1).allKills,18)
 assert.equal(migrated.teams[0].peak,migrated.teams[0].linked)
 assert.ok(walk[tile(migrated.teams[0].spawn)])
-console.log('单次入场、流亡复国、征服倒计时、换局、统一中断、超时结算和旧档迁移通过')
+console.log('流亡复国、统一倒计时、换局、无时限战局和旧档迁移通过')
 
 const session=new World({seed:717})
 const player=session.join({name:'玩家',flag:'青龙'})
@@ -217,16 +218,16 @@ assert.deepEqual(standings(session).current,[bot.id])
 assert.equal(standings(session).overall.find(row=>row.id===player.id).allKills,4)
 const offline=reload(session)
 const absent=offline.teams[0]
-for(const era of [2,3]){
-  offline.tick=offline.era.start+rules.duration-1
-  await offline.step(strategies)
-  assert.equal(offline.era.number,era)
-  assert.equal(absent.life,1)
-  assert.equal(absent.career.games,1)
-  assert.equal(absent.career.kills,4)
-  assert.equal(absent.waiting,undefined)
-  assert.equal(offline.teams[1].life,era)
-}
+offline.tick=offline.era.since+rules.hold-1
+await offline.step(strategies)
+assert.equal(offline.era.number,2)
+assert.equal(absent.life,1)
+assert.equal(absent.career.games,1)
+assert.equal(absent.career.kills,4)
+assert.equal(absent.waiting,undefined)
+assert.equal(offline.teams[1].life,2)
+offline.tick+=36000
+assert.equal(checkVictory(offline),false)
 login(offline,absent)
 assert.equal(absent.waiting,offline.tick)
 nextInLine(offline)
@@ -237,3 +238,45 @@ assert.deepEqual(absent.program,program)
 await offline.step(strategies)
 assert.equal(decisions,2)
 console.log('连续离线超过 24 小时退场、跨局停战、重新登录自动起兵通过')
+
+const homes=new World({seed:515})
+const target=tile({x:220,z:244})
+const nearbyTarget=team=>square(team.spawn,centers[target])<=spawnRadius**2
+const arrive=name=>homes.join({name,flag:'青龙',spawnPreference:target})
+const pioneer=arrive('先行')
+assert.ok(nearbyTarget(pioneer))
+const neighbor=arrive('同乡')
+assert.ok(!neighbor.eliminated&&!nearbyTarget(neighbor))
+assert.ok(square(pioneer.spawn,neighbor.spawn)>=72**2)
+assert.ok(square(neighbor.spawn,centers[target])<110**2)
+homes.domain.owner.fill(1)
+const reserve=arrive('候补')
+assert.equal(reserve.waiting,homes.tick)
+newEra(homes)
+assert.ok(nearbyTarget(reserve))
+assert.ok(!nearbyTarget(pioneer)&&!nearbyTarget(neighbor))
+const winners=new Set()
+for(let index=0;index<10;index++){
+  newEra(homes)
+  winners.add(homes.teams.find(nearbyTarget).id)
+  assert.ok(homes.teams.every(team=>team.spawnPreference===target&&!team.eliminated))
+}
+assert.ok(winners.size>1)
+const waiting=new World({seed:717})
+waiting.domain.owner.fill(1)
+const queued=waiting.join({name:'等候',flag:'白鹤',spawnPreference:target})
+assert.equal(queued.waiting,waiting.tick)
+waiting.refresh()
+nextInLine(waiting)
+assert.ok(!queued.eliminated&&nearbyTarget(queued))
+const mixed=new World({seed:715})
+mixed.domain.owner.fill(1)
+const randomPlayer=mixed.join({name:'随机',flag:'青龙'})
+mixed.domain.owner.fill(1)
+const marked=mixed.join({name:'选点',flag:'白鹤'})
+mixed.random=()=>0
+marked.spawnPreference=tile(randomHome(mixed).home)
+newEra(mixed)
+assert.ok(square(randomPlayer.spawn,centers[marked.spawnPreference])>=72**2)
+assert.ok(square(marked.spawn,centers[marked.spawnPreference])<=spawnRadius**2)
+console.log('出生地偏好、冲突避让、候补优先、换局重分配和补位通过')

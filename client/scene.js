@@ -139,17 +139,28 @@ export class Scene {
   setFactions(players){
     for(const player of players){
       const [id,name,,,,flag]=player
-      if(this.banners.has(id))continue
-      const color=player[7]
-      const banner=standard(name,flag,color)
+      const shade=new Three.Color(player[7])
+      if(player[9])shade.offsetHSL(0,0,player[9]==='bright'?.085:-.085)
+      const color=player[7]='#'+shade.getHexString()
+      const label=player[8]?player[8]+' · '+name:name
+      if(this.banners.get(id)?.userData.label===label&&this.colors.get(id)?.equals(shade))continue
+      for(const sprites of [this.banners,this.emblems]){
+        const old=sprites.get(id)
+        if(!old)continue
+        this.scene.remove(old)
+        old.material.map.dispose()
+        old.material.dispose()
+      }
+      const banner=standard(label,flag,color)
+      banner.userData.label=label
       banner.visible=false
       this.banners.set(id,banner)
       this.scene.add(banner)
-      const badge=emblem(name,color,player[4])
+      const badge=emblem(label,color,player[4])
       badge.visible=false
       this.emblems.set(id,badge)
       this.scene.add(badge)
-      this.colors.set(id,new Three.Color(color))
+      this.colors.set(id,shade)
     }
   }
   resize(){

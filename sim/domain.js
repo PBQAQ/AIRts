@@ -1,5 +1,6 @@
 import {BLUEPRINT,STATS,STEP,CYCLE,square} from '../common.js'
 import {tile,size,terrain,centers,walk,adjacent,nearby,yieldTable} from '../atlas.js'
+import {friendly} from './nations.js'
 
 export const harvestStage=10*60*1000/(STEP*CYCLE)
 const stages=4
@@ -89,6 +90,7 @@ export class Domain {
       for(const unit of team.units){
         if(!STATS[unit.kind].damage)continue
         const key=tile(unit)
+        if(this.owner[key]&&friendly(world,team.id,this.owner[key]))continue
         pressure.set(key,pressure.has(key)&&pressure.get(key)!==team.id?0:team.id)
       }
     }
@@ -100,22 +102,26 @@ export class Domain {
       const id=this.owner[key]
       if(id)world.teams[id-1].domain.add(key)
     }
+    const queue=[]
     for(const team of world.teams){
-      const queue=[]
       for(const item of team.buildings){
-        if(!item.left&&BLUEPRINT[item.kind].root){
+        if(!item.left&&BLUEPRINT[item.kind].root&&this.owner[tile(item)]===team.id){
           queue.push(tile(item))
           this.supplied[tile(item)]=1
         }
       }
-      for(const key of queue){
-        for(const next of adjacent[key]){
-          if(!this.claims[next]&&(!this.owner[next]||this.owner[next]===team.id))team.border.add(next)
-          if(this.owner[next]!==team.id||this.claims[next]!==team.id||this.supplied[next])continue
-          this.supplied[next]=1
-          queue.push(next)
-        }
+    }
+    for(const key of queue){
+      const team=world.teams[this.owner[key]-1]
+      for(const next of adjacent[key]){
+        if(!this.claims[next]&&(!this.owner[next]||this.owner[next]===team.id))team.border.add(next)
+        const owner=this.owner[next]
+        if(!owner||this.claims[next]!==owner||this.supplied[next]||world.teams[owner-1].nation!==team.nation)continue
+        this.supplied[next]=1
+        queue.push(next)
       }
+    }
+    for(const team of world.teams){
       for(const key of team.domain){
         if(!walk[key]&&around(centers[key],9).some(other=>this.connected(team,other)))this.supplied[key]=1
       }
@@ -143,7 +149,7 @@ export class Domain {
       }
       power(team)
     }
-    world.routes.reset(world.buildings)
+    world.routes.reset(world.buildings,world.teams)
     this.version++
   }
   connected(team,key){return this.claims[key]===team.id&&this.owner[key]===team.id&&!!this.supplied[key]}

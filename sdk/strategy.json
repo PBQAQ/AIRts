@@ -4,15 +4,16 @@
   "plans": {
     "rebuild": {"build": ["town"]},
     "grow": {
-      "build": ["lumber", "farm", "barracks", "quarry", "house", "mill", "range", "farm", "depot", "outpost"],
+      "build": ["lumber", "farm", "barracks", "quarry", "house", "mill", "range", "farm", "depot", "outpost", "town"],
       "train": ["worker", "guard", "archer"],
       "workers": 6
     },
     "raid": {
-      "build": ["farm", "lumber", "barracks", "house", "mill", "range", "farm", "tower", "outpost", "house", "outpost"],
+      "build": ["farm", "lumber", "barracks", "house", "mill", "range", "farm", "quarry", "town", "tower", "outpost", "house", "outpost"],
       "train": ["worker", "archer", "guard"],
       "workers": 6,
       "attack": "weakest",
+      "rally": "support",
       "priority": "hq",
       "send": 16
     }

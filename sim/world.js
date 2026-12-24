@@ -1,13 +1,15 @@
 import {program} from './execute.js'
 import {randomBytes} from 'node:crypto'
 import {STATS,BLUEPRINT,TYPES,generator,square,STOCK} from '../common.js'
-import {tile,terrain,nearby,centers,walk} from '../atlas.js'
+import {tile,terrain,nearby,centers,walk,isSpawnTarget} from '../atlas.js'
 import {Grid,Routes} from './terrain.js'
 import {initRecord,checkVictory,rules} from './standings.js'
-import {deploy,resetArmy,advanceLives,newEra,refugeSites,nextInLine,expirePlayers} from './dynasty.js'
+import {deploy,resetArmy,advanceLives,newEra,refugeSites,nextInLine,expirePlayers,recover} from './dynasty.js'
+import {restoreNations} from './nations.js'
+import {advanceDiplomacy,autoPolicy} from './diplomacy.js'
 import {validateIdentity} from './players.js'
 import {Domain} from './domain.js'
-import {census,economy,validateSite} from './economy.js'
+import {census,economy,validateSite,regenerate} from './economy.js'
 import {march,combat} from './combat.js'
 import {resetFront,advanceFront} from './front.js'
 
@@ -31,6 +33,7 @@ export class World {
     this.plans=[]
     for(const team of this.teams){
       initRecord(team)
+      if(!isSpawnTarget(team.spawnPreference))team.spawnPreference=null
       const versions=team.versions??[]
       const legacy=versions.filter(version=>version.kind!=='rules')
       if(team.program&&team.program.kind!=='rules')legacy.push(team.program)
@@ -54,6 +57,8 @@ export class World {
     this.random=generator(this.seed+this.tick)
     this.front={points:save.front?.points?.slice(0,2)??[]}
     this.wear=save.wear??{}
+    this.harvested=new Set(save.harvested)
+    restoreNations(this)
     expirePlayers(this)
     this.reindex()
     if(this.front.points.length!==2)resetFront(this)
@@ -69,7 +74,7 @@ export class World {
   serialize(){
     const {tick,seed,next,mines,stats,projectiles,era,results,ruins}=this
     const teams=this.teams.map(({domain,border,siteCache,power,...team})=>team)
-    return {tick,seed,next,teams,mines,stats,projectiles,era,results,ruins,front:this.front,wear:this.wear}
+    return {tick,seed,next,teams,mines,stats,projectiles,era,results,ruins,front:this.front,wear:this.wear,harvested:[...this.harvested]}
   }
   reindex(){
     this.grid.clear()
@@ -182,12 +187,7 @@ export class World {
       this.reindex()
       this.refresh()
     }
-    if(this.era.restart){
-      this.shots=[]
-      this.tick++
-      if(checkVictory(this))newEra(this)
-      return
-    }
+    if(this.dirty)this.refresh()
     advanceFront(this)
     const plans=this.plans
     let view
@@ -203,17 +203,22 @@ export class World {
       const team=this.teams[(index+this.tick)%this.teams.length]
       if(team.eliminated||!team.program)continue
       const plan=plans[team.id]??{}
+      if(plan.diplomacy)autoPolicy(this,team,plan.diplomacy)
       economy(this,team,plan)
       march(this,team,plan)
     }
     this.reindex()
+    regenerate(this)
     const casualties=combat(this)
     this.tick++
     const revision=this.revision,ruins=this.ruins.length
     advanceLives(this)
     if(casualties||this.revision!==revision||this.ruins.length!==ruins)this.reindex()
     if(this.dirty||this.tick%5===0)this.refresh()
+    advanceDiplomacy(this)
+    if(this.dirty)this.refresh()
+    recover(this,this.revision!==revision)
     if(checkVictory(this))newEra(this)
-    else if(!this.era.restart&&this.tick%50===0)nextInLine(this)
+    else if(this.tick%50===0)nextInLine(this)
   }
 }

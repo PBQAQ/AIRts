@@ -1,4 +1,10 @@
 import {FLAGS,TYPES,CONSTRUCTIBLE,BUILDINGS,GROUP_MODES} from '../common.js'
+import {isSpawnTarget} from '../atlas.js'
+
+export function validateSpawnPreference(value){
+  if(value!==null&&!isSpawnTarget(value))throw Error('请在主地图陆地上选点，或选择全图随机')
+  return value
+}
 
 export function validateIdentity(input,teams){
   const name=typeof input?.name==='string'?input.name.normalize('NFKC').trim():''
@@ -6,7 +12,7 @@ export function validateIdentity(input,teams){
   if(teams.some(team=>team.name.toLowerCase()===name.toLowerCase()))throw Error('名字已被使用')
   const flag=FLAGS.find(item=>item.name===input.flag)
   if(!flag)throw Error('请选择旗帜')
-  return {name,flag:flag.name}
+  return {name,flag:flag.name,spawnPreference:validateSpawnPreference(input.spawnPreference??null)}
 }
 export function sanitize(raw){
   if(!raw||Array.isArray(raw)||typeof raw!=='object')throw Error('tick 应返回全局指令对象')

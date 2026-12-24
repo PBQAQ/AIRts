@@ -1,6 +1,5 @@
 import {CYCLE,STEP,STATS,square} from '../common.js'
 import {adjacent,centers,terrain,tile,walk} from '../atlas.js'
-import {rules} from './standings.js'
 
 const second=1000/STEP
 const capture=10*second
@@ -18,6 +17,7 @@ function position(world,name,x,z){
 
 export function resetFront(world){
   world.wear={}
+  world.harvested=new Set()
   world.front={points:[
     position(world,'西仓',390,370),position(world,'东仓',634,370)
   ]}
@@ -31,9 +31,9 @@ export function advanceFront(world){
     world.grid.visit(point,radius,item=>{
       if(item.hp&&STATS[item.kind]?.damage&&teams.includes(world.teams[item.owner-1]))present.add(item.owner)
     })
-    point.contested=present.size>1
+    point.contested=new Set([...present].map(id=>world.teams[id-1].nation)).size>1
     if(!present.has(point.owner))point.owner=0
-    const challenger=present.size===1&&!point.owner?present.values().next().value:0
+    const challenger=present.size&&!point.contested&&!point.owner?present.values().next().value:0
     if(!challenger||challenger!==point.challenger)point.progress=0
     point.challenger=challenger
     if(challenger&&++point.progress>=capture){
@@ -43,8 +43,7 @@ export function advanceFront(world){
     }
     if(point.owner&&!point.contested&&(tick+1)%CYCLE===0){
       const team=world.teams[point.owner-1]
-      const weight=tick-world.era.start>=rules.duration/2?2:1
-      team.round.points=(team.round.points??0)+weight
+      team.round.points=(team.round.points??0)+1
     }
   }
 }

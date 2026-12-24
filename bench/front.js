@@ -4,7 +4,7 @@ import {advanceFront} from '../sim/front.js'
 import {economy} from '../sim/economy.js'
 import {statistics} from '../sim/network.js'
 import {newEra} from '../sim/dynasty.js'
-import {checkVictory,rules,standings} from '../sim/standings.js'
+import {checkVictory,standings} from '../sim/standings.js'
 import {FLAGS} from '../common.js'
 import {tile} from '../atlas.js'
 
@@ -100,18 +100,18 @@ assert.equal(point.contested,true)
 assert.equal(west.round.points,1)
 east.units.pop()
 duel.reindex()
-duel.tick=rules.duration/2+49
+duel.tick=18049
 advanceFront(duel)
-assert.equal(west.round.points,3)
+assert.equal(west.round.points,2)
 west.units.pop()
 duel.reindex()
 advanceFront(duel)
 assert.equal(point.owner,0)
 west.round.points=1000
-duel.tick=rules.duration
+duel.tick=36000
 assert.equal(standings(duel).current[0],west.id)
-assert.equal(checkVictory(duel),true)
-assert.equal(duel.results[0].winner,west.name)
+assert.equal(checkVictory(duel),false)
+assert.equal(duel.results.length,0)
 
 const harvest=start(1)
 const farmer=harvest.teams[0]

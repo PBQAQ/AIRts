@@ -1,9 +1,10 @@
 import {Scene} from './scene.js'
 import {Minimap} from './minimap.js'
 import {bindStudio,readStrategy} from './studio.js'
+import {bindSpawn} from './spawn.js'
+import {bindCourt} from './court.js'
 import {bindRanks,eraClock} from './ranks.js'
 import {FrameReader,PROTOCOL} from '../replication.js'
-import {STEP} from '../common.js'
 import {TITLES,STATS,BLUEPRINT,BUILDINGS,FLAGS,flagColor,TYPES,STOCK,LABELS} from '../common.js'
 import {terrain,colors,names,tile} from '../atlas.js'
 
@@ -14,7 +15,7 @@ const address=LIVE_URL||((location.protocol==='https:'?'wss://':'ws://')+locatio
 const clientVersion=document.documentElement.dataset.clientVersion
 const key=LIVE_URL?'realms.rts.1.'+address:'realms.rts.1'
 let scene,minimap,socket,own,focus,stats,studio,ranks,players=[],selectedId=null,hover=null
-let openingStrategy,playerKey=null
+let court,openingStrategy,spawnPicker,playerKey=null
 try{playerKey=localStorage.getItem(key)}
 catch{ui('storageHint').hidden=false}
 const encoder=new TextEncoder()
@@ -79,11 +80,13 @@ function info(message){
   if(stats&&stats.era!==message.era){
     const previous=message.previous
     notice((previous?.winner?previous.winner+' '+(previous.reason??'一统天下'):'上一局无人获胜')+' · 第 '+message.era+' 纪元开启')
+  }else if(stats&&message.headline&&(stats.headline?.at!==message.headline.at||stats.headline?.message!==message.headline.message)){
+    notice(message.headline.message)
   }
   stats=message
-  ranks.update(message,players)
+  ranks.update(message)
   mark(ui('status'),eraClock(message))
-  ui('status').classList.toggle('ending',message.restarting||message.ends-message.tick<=60000/STEP)
+  ui('status').classList.toggle('ending',!!message.leader)
   scene.campFocus=message.focus
   displayFront(message.front)
   const values=[message.players,message.count,message.buildings,message.totals.trained,message.totals.kills]
@@ -113,10 +116,10 @@ function info(message){
   let state=team.life?'第 '+team.life+' 代':'尚未入场'
   if(team.eliminated){
     if(team.waiting!=null)state='候补中，等待安全的出生地'
-    else state+=' · 已灭亡，下一纪元自动入场'
+    else state+=team.revive?' · 等待本国安全重生点':' · 故国已亡，打开「列国」投奔'
   }else if(team.exile)state+=' · 流亡剩余 '+seconds(team.exile)+' 秒，需在中立地建成城镇中心'
   else if(team.shield>message.tick)state+=' · 保护剩余 '+seconds(team.shield)+' 秒，出击后解除'
-  mark(ui('lifeStatus'),state)
+  mark(ui('lifeStatus'),(team.nation?team.nation+'国 · ':'')+state)
   if(team.id!==own)return
   mark(ui('execution'),team.eliminated?'策略已停止':!team.kind?'等待上传策略 · 工人已就绪':'JSON 规则'+' · v'+team.version+' · 已执行 '+team.runs.toLocaleString()+' 轮'+(team.failures?' · 连续异常 '+team.failures+' 次':''))
   ui('log').replaceChildren(...team.log.slice(0,3).map(event=>{
@@ -125,19 +128,33 @@ function info(message){
     return row
   }))
   studio.update(team)
+  spawnPicker.update(team)
 }
 function receive(message){
+  if(message.type==='court')return court(message)
   if(message.type==='standings')return ranks.receive(message)
   if(message.type==='players'){
     players=[]
     ui('players').replaceChildren(new Option('全图观战','0'))
+    const banners=new Map()
+    for(const nation of message.nations){
+      nation.members.forEach((id,index)=>{
+        const tint=index%3===0?'':index%3===1?'bright':'dark'
+        banners.set(id,{...nation,tint})
+      })
+    }
     for(const player of message.list){
-      player[7]=flagColor(player[5])
+      const nation=banners.get(player[0])
+      player[7]=nation?.color??flagColor(player[5])
+      player[8]=nation?.name
+      player[9]=nation?.tint
       players[player[0]]=player
-      ui('players').add(new Option((player[6]?'未在战 · ':'')+player[1]+' · '+player[5],player[0]))
+      ui('players').add(new Option((player[6]?'未在战 · ':'')+(nation?nation.name+' · ':'')+player[1]+' · '+player[5],player[0]))
     }
     ui('players').value=focus?.id??0
     scene.setFactions(message.list)
+    const {owners}=scene.influence
+    for(let key=0;key<owners.length;key++)if(owners[key])scene.influence.apply(key,owners[key],scene.colors)
     scene.mines=message.mines.map(([id,x,z,rich,ore])=>({id,x,z,rich,ore,kind:'ore'}))
   }else if(message.type==='welcome'){
     if(message.key){
@@ -163,6 +180,7 @@ function receive(message){
     ui('players').value=message.id
     const mine=message.id&&message.id===own
     studio.setOwner(mine&&message.editable?own:null)
+    if(!mine||!message.editable)spawnPicker.update(null)
     ui('execution').hidden=ui('log').hidden=!mine
     ui('info').hidden=!message.id
     ui('guide').hidden=!!message.id
@@ -173,7 +191,8 @@ function receive(message){
     }
   }else if(message.type==='joinError'){
     joinStatus(message.text)
-  }else if(message.type==='feedback')studio.feedback(message)
+  }else if(message.type==='spawnPreference')spawnPicker.feedback(message)
+  else if(message.type==='feedback')studio.feedback(message)
 }
 function clearWorld(){
   selectedId=hover=stats=null
@@ -187,13 +206,14 @@ function clearWorld(){
   ui('info').hidden=true
   scoreboard.forEach(element=>mark(element,'—'))
   studio.setOwner(null)
+  spawnPicker.update(null)
 }
 
 function applyFrame(frame){
   if(frame.full)clearWorld()
   if(frame.roster)receive({type:'players',...frame.roster})
   if(frame.focus)receive({type:'focus',...frame.focus})
-  if(frame.full||frame.land.length){
+  if(frame.full||frame.roster||frame.land.length){
     scene.influence.update(frame.full?{overlay:frame.land}:{changes:frame.land},scene.colors)
     minimap.update(players)
   }
@@ -266,8 +286,10 @@ function connect(){
   }
 }
 function bind(){
+  court=bindCourt(ui,send)
   ranks=bindRanks(ui,send)
   studio=bindStudio(ui,send,notice)
+  spawnPicker=bindSpawn(ui,send,notice)
   for(const kind of STOCK){
     const row=document.createElement('div')
     row.innerHTML='<small>'+LABELS[kind]+'</small><b>0</b><span>+0</span>'
@@ -343,7 +365,7 @@ function bind(){
       joinStatus('请选择旗帜')
       return ui('flags').querySelector('input').focus()
     }
-    if(!send('join',{name,flag,...openingStrategy}))return joinStatus('正在连接服务器，请稍后重试')
+    if(!send('join',{name,flag,spawnPreference:spawnPicker.preference,...openingStrategy}))return joinStatus('正在连接服务器，请稍后重试')
     joinStatus('',true)
   }
   ui('enter').onclick=join
@@ -401,7 +423,7 @@ function bind(){
     drag=null
   }
   addEventListener('keydown',event=>{
-    if(ui('copyHelp').open||ui('identity').open||ui('career').open||ui('update').open)return
+    if(ui('copyHelp').open||ui('identity').open||ui('spawnPicker').open||ui('career').open||ui('update').open)return
     if(event.key==='Escape')ui('studio').hidden=true
     if(!ui('studio').hidden||event.target.matches('button,input,select,textarea'))return
     if(event.code==='Space'){event.preventDefault();ui('all').click()}

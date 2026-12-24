@@ -1,50 +1,79 @@
 import {square,BLUEPRINT,MARCH_MULTIPLIER} from '../common.js'
 import {columns} from '../land.js'
-import {tile,centers,nearby,walk,adjacent,size,terrain,occupied} from '../atlas.js'
+import {tile,centers,nearby,walk,adjacent,size,terrain,occupied,spawnRadius} from '../atlas.js'
 
+const homeSpacing=72
 const sites=centers.filter((point,index)=>{
   if(!walk[index]||terrain[index]==='bridge'||adjacent[index].length<8)return false
   const tiles=nearby(point,26)
   return tiles.length>=32&&tiles.filter(key=>terrain[key]==='forest').length>=4&&
     tiles.filter(key=>['plain','fertile'].includes(terrain[key])).length>=10&&tiles.filter(key=>terrain[key]==='hill').length>=3
 })
-export function randomHome(world){
+export function randomHome(world,preference,anchors=[],reviving=false){
+  const target=centers[preference]
+  const pending=target?[]:world.teams.filter(team=>team.waiting!=null&&team.spawnPreference!=null)
+    .map(team=>centers[team.spawnPreference])
   const start=Math.floor(world.random()*sites.length)
   const {owner,claims}=world.domain
   const active=world.teams.filter(team=>!team.eliminated)
   const minerals=new Set(world.mines.map(tile))
   const busy=new Set(world.buildings.map(tile))
+  let best=null,bestScore=Infinity
   for(let index=0;index<sites.length;index++){
     const home=sites[(start+index)%sites.length]
+    let score
+    if(target){
+      const distance=square(home,target)
+      score=distance<=spawnRadius**2?world.random():distance
+    }else score=pending.some(point=>square(home,point)<(homeSpacing+spawnRadius)**2)?1e7:0
+    if(anchors.length){
+      let distance=Infinity
+      for(const anchor of anchors)distance=Math.min(distance,square(home,anchor))
+      if(reviving&&distance>180**2)continue
+      if(!target)score+=distance
+    }
+    if(score>=bestScore)continue
     if(owner[tile(home)]||claims[tile(home)]||minerals.has(tile(home)))continue
-    if(active.some(team=>square(home,team.spawn)<72**2))continue
+    if(active.some(team=>square(home,team.spawn)<homeSpacing**2))continue
     if(world.front.points.some(point=>square(home,point)<48**2))continue
     let danger=false
     world.grid.visit(home,55,item=>{if(item.owner)danger=true})
     if(danger||nearby(home,30).some(key=>owner[key]||claims[key]||busy.has(key)))continue
     const options=nearby(home,18).filter(key=>walk[key]&&terrain[key]!=='bridge'&&square(centers[key],home)>81)
-    if(options.some(key=>minerals.has(key)))return {home:{...home}}
-    if(options.length)return {home:{...home},mine:centers[options[Math.floor(world.random()*options.length)]]}
+    if(!options.length)continue
+    best={home:{...home},options}
+    bestScore=score
+    if(!target&&!score)break
   }
-  return null
+  if(!best)return null
+  const {home,options}=best
+  if(options.some(key=>minerals.has(key)))return {home}
+  return {home,mine:centers[options[Math.floor(world.random()*options.length)]]}
 }
 export const onLand=occupied
 export class Routes {
   cache=new Map()
   blocks=new Map()
   gateOwners=new Set()
-  reset(buildings){
+  reset(buildings,teams=[]){
     const walls=buildings.filter(item=>!item.left&&BLUEPRINT[item.kind].barrier)
-    const signature=walls.map(item=>item.kind==='gate'?item.id+'@'+item.owner:item.id).join(',')
+    const gates=walls.filter(item=>item.kind==='gate')
+    const signature=walls.map(item=>item.kind==='gate'?item.id+'@'+item.owner:item.id).join(',')+
+      (gates.length?'|'+teams.map(team=>team.nation).join(','):'')
     if(signature===this.signature)return
     this.signature=signature
     this.blocks=new Map(walls.map(item=>[tile(item),item]))
-    this.gateOwners=new Set(walls.filter(item=>item.kind==='gate').map(item=>item.owner))
+    this.gateOwners=new Set(gates.map(item=>item.owner))
+    this.nations=teams.map(team=>team.nation)
+    const countries=new Set(gates.map(item=>this.nations[item.owner-1]).filter(Boolean))
+    for(const team of teams)if(countries.has(team.nation))this.gateOwners.add(team.id)
     this.cache.clear()
   }
   blocked(index,owner){
     const wall=this.blocks.get(index)
-    return !walk[index]||!!(wall&&(wall.kind!=='gate'||wall.owner!==owner))
+    if(!walk[index]||!wall)return !walk[index]
+    const nation=this.nations[owner-1]
+    return wall.kind!=='gate'||wall.owner!==owner&&!(nation&&nation===this.nations[wall.owner-1])
   }
   canStep(first,last,owner){
     if(first===last)return true

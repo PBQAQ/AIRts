@@ -6,6 +6,8 @@ export const tile=point=>keyOf(point.x,point.z)
 export const names={plain:'平原',fertile:'沃土',forest:'森林',hill:'高地',mountain:'石山',bridge:'渡口',river:'河流',sea:'水域'}
 export const colors={plain:'#babc78',fertile:'#ebc64f',forest:'#267555',hill:'#c48b5f',mountain:'#777885',bridge:'#fbe7b0',river:'#3484ae'}
 export const terrain=Array(size).fill('sea')
+export const spawnRadius=4*step
+export const isSpawnTarget=key=>Number.isInteger(key)&&key>=0&&key<size&&terrain[key]!=='sea'
 export const walk=new Uint8Array(size)
 export const adjacent=Array.from({length:size},()=>[])
 export const centers=Array.from({length:size},(_,index)=>center(index))

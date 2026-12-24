@@ -5,6 +5,7 @@ import {census} from './economy.js'
 import {size} from '../atlas.js'
 import {rules,scoreOf} from './standings.js'
 import {frontView} from './front.js'
+import {country,active} from './nations.js'
 
 function flagsFor(item){
   return (item.left?1:0)|(item.queue?2:0)|(item.staffed?4:0)|(item.offline?8:0)|
@@ -18,9 +19,11 @@ export function send(socket,type,payload={}){
 export function statistics(world,socket){
   const team=socket.own&&!socket.own.eliminated?socket.own:socket.selected
   return {type:'stats',tick:world.tick,totals:world.stats,players:world.teams.filter(team=>!team.eliminated).length,
-    era:world.era.number,ends:world.era.restart??world.era.start+rules.duration,leader:world.era.leader,
-    restarting:!!world.era.restart,
-    victory:world.era.leader?world.era.since+rules.hold:0,previous:world.results[0]??null,
+    era:world.era.number,start:world.era.start,leader:world.era.leader,nations:active(world).length,
+    leaderName:country(world,world.era.leader)?.name,
+    headline:world.era.events[0],
+    victory:world.era.leader?world.era.since+rules.hold:0,
+    previous:world.results[0]?{winner:world.results[0].winner,reason:world.results[0].reason}:null,
     count:world.entities.length-world.buildings.length,buildings:world.buildings.length,
     battle:world.battle??null,
     front:frontView(world),
@@ -34,9 +37,10 @@ export function statistics(world,socket){
       troops:TYPES.map(kind=>team.units.filter(item=>item.kind===kind).length),
       structures:BUILDINGS.map(kind=>team.buildings.filter(item=>item.kind===kind).length),
       projects:team.buildings.filter(item=>item.left||item.queue).map(item=>[item.kind,item.left,item.queue]),
-      mined:team.mined,kills:team.kills,trained:team.trained,eliminated:team.eliminated,
-      waiting:team.waiting??null,
+      mined:team.mined,kills:team.kills+team.round.kills,trained:team.trained,eliminated:team.eliminated,
+      waiting:team.waiting??null,nation:country(world,team.nation)?.name,revive:!!team.revive,
       ...(team===socket.own&&{
+        spawnPreference:team.spawnPreference,
         log:team.log.slice(0,4),runs:team.runs,failures:team.failures,
         lastTick:team.lastTick,kind:team.program?.kind,version:team.version,undo:team.versions.length>0,reason:team.last})}}
 }
@@ -146,6 +150,7 @@ export class Projection {
     const changed=full||this.revision!==world.revision
     const roster=changed&&{
       list:world.teams.filter(team=>!team.inactive).map(team=>[team.id,team.name,team.spawn.x,team.spawn.z,team.bot,team.flag,team.eliminated]),
+      nations:active(world).map(({id,name,color})=>({id,name,color,members:world.teams.filter(team=>team.nation===id&&!team.inactive).map(team=>team.id)})),
       mines:world.mines.map(item=>[item.id,item.x,item.z,item.rich,item.ore])
     }
     const team=socket.selected
