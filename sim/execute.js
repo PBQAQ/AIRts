@@ -1,69 +1,87 @@
-import {parentPort} from 'node:worker_threads'
-import {getQuickJS} from 'quickjs-emscripten'
-const engine=await getQuickJS()
-import {sanitize} from './players.js'
-import {CONSTRUCTIBLE,TYPES} from '../common.js'
-const cache=new Map()
+import {BUILDINGS,CONSTRUCTIBLE,TYPES,STRATEGY_MAX_BYTES,LIMIT} from '../common.js'
 
-function javascript(code,state){
-  const context=engine.newContext()
-  try{
-    context.runtime.setMemoryLimit(4*1024*1024)
-    context.runtime.setMaxStackSize(128*1024)
-    const deadline=performance.now()+12
-    context.runtime.setInterruptHandler(()=>performance.now()>deadline)
-    const input=context.newString(state)
-    context.setProp(context.global,'__input',input)
-    input.dispose()
-    const source='"use strict";\n'+code+'\n;JSON.stringify(tick(JSON.parse(__input)))'
-    const result=context.evalCode(source,'team.js')
-    if(result.error){
-      const problem=result.error.consume(handle=>context.dump(handle))
-      throw Error(problem?.message||'无法执行 tick')
+const defaults={food:35,wood:30,stone:10,ore:8,coin:20,units:10,age:450}
+const signals=[...Object.keys(defaults),'shield','exile','lowPower']
+const commands=['build','train','workers','attack','send','priority','rally','farm']
+
+function object(value,label,keys){
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error(label+' 应为对象')
+  if(keys)for(const key of Object.keys(value)){
+    if(!keys.includes(key))throw Error(label+' 含未知字段 '+key.slice(0,40))
+  }
+}
+function number(value,key,max){
+  if(!Number.isSafeInteger(value)||value<0||value>max)throw Error(key+' 应为 0 到 '+max+' 的整数')
+}
+function plan(value){
+  object(value,'计划',commands)
+  for(const [key,types,max] of [['train',TYPES,8],['build',CONSTRUCTIBLE,32]]){
+    const list=value[key]
+    if(list===undefined)continue
+    if(!Array.isArray(list)||list.length>max||list.some(kind=>!types.includes(kind)))throw Error(key+' 类型无效或超过 '+max+' 项')
+    Object.freeze(list)
+  }
+  for(const key of ['workers','send','farm'])if(key in value)number(value[key],key,LIMIT)
+  if('attack' in value&&!['nearest','weakest'].includes(value.attack))throw Error('attack 只支持 nearest 或 weakest')
+  if('priority' in value&&![...BUILDINGS,...TYPES].includes(value.priority))throw Error('priority 类型无效')
+  if('rally' in value&&!['home','west','east'].includes(value.rally))throw Error('rally 只支持 home、west 或 east')
+  if(value.build){
+    const counts=new Map()
+    const goals=value.build.map(kind=>{
+      const count=(counts.get(kind)??0)+1
+      counts.set(kind,count)
+      return {kind,count}
+    })
+    Object.defineProperty(value,'goals',{value:goals})
+  }
+  return Object.freeze(value)
+}
+
+export function program(input){
+  if(input?.kind!=='rules'||typeof input.code!=='string'||Buffer.byteLength(input.code)>STRATEGY_MAX_BYTES)
+    throw Error('请上传不超过 16 KiB 的 JSON 规则文件')
+  let spec
+  try{spec=JSON.parse(input.code)}catch{throw Error('策略必须是有效的 JSON 文件')}
+  object(spec,'策略',['version','thresholds','plans','rules','default'])
+  if(spec.version!==1)throw Error('策略 version 应为 1')
+  if(spec.thresholds!==undefined)object(spec.thresholds,'thresholds',Object.keys(defaults))
+  const limits={...defaults,...spec.thresholds}
+  for(const key in limits)number(limits[key],key,key==='units'?LIMIT:key==='age'?36000:9999)
+  object(spec.plans,'plans')
+  const names=Object.keys(spec.plans)
+  if(!names.length||names.length>32)throw Error('请提供 1 到 32 个计划')
+  const plans=names.map(name=>plan(spec.plans[name]))
+  const index=name=>{
+    const slot=names.indexOf(name)
+    if(slot<0)throw Error('规则或 default 引用了不存在的计划')
+    return slot
+  }
+  const table=new Uint8Array(1<<signals.length).fill(index(spec.default))
+  if(!Array.isArray(spec.rules)||spec.rules.length>64)throw Error('rules 应为最多 64 项的数组')
+  for(let pos=spec.rules.length-1;pos>=0;pos--){
+    const rule=spec.rules[pos]
+    object(rule,'规则',['when','then'])
+    object(rule.when,'when',signals)
+    let mask=0,expected=0
+    for(const [key,value] of Object.entries(rule.when)){
+      if(typeof value!=='boolean')throw Error('when 中的条件必须为 true 或 false')
+      const bit=1<<signals.indexOf(key)
+      mask|=bit
+      if(value)expected|=bit
     }
-    const json=result.value.consume(handle=>context.typeof(handle)==='string'?context.getString(handle):'')
-    if(!json||json.length>68000)throw Error('返回值为空或超限')
-    return JSON.parse(json)
-  }finally{context.dispose()}
+    const slot=index(rule.then)
+    for(let state=0;state<table.length;state++)if((state&mask)===expected)table[state]=slot
+  }
+  const result={kind:'rules',code:input.code}
+  Object.defineProperties(result,{limits:{value:limits},table:{value:table},plans:{value:plans}})
+  return result
 }
 
-function wasm(binary,state){
-  let module=cache.get(binary)
-  if(!module){
-    module=new WebAssembly.Module(Buffer.from(binary,'base64'))
-    if(WebAssembly.Module.imports(module).some(item=>item.module!=='env'||item.kind!=='function'||!['read','order'].includes(item.name)))throw Error('模块只能导入 read 与 order')
-    if(cache.size>=8)cache.delete(cache.keys().next().value)
-    cache.set(binary,module)
-  }
-  const output={train:[]}
-  const build=CONSTRUCTIBLE
-  const train=TYPES
-  function read(field,index){
-    const value=state.fields[field]
-    return (Array.isArray(value)?value[index]:value)??0
-  }
-  function order(verb,kind,east,south){
-    if(verb===0)output.mine=kind
-    if(verb===1)output.build={kind:build[kind],x:east/32,z:south/32}
-    if(verb===2&&output.train.length<8)output.train.push(train[kind])
-    if(verb===3){output.attack=kind;output.send=east}
-    if(verb===4)output.rally={x:east/32,z:south/32}
-    if(verb===5)output.farm=kind
-  }
-  const instance=new WebAssembly.Instance(module,{env:{read,order}})
-  if(typeof instance.exports.tick!=='function')throw Error('模块缺少 tick 导出')
-  const memory=instance.exports.memory
-  if(memory?.buffer.byteLength>8388608)throw Error('初始内存超过 8 MiB')
-  instance.exports.tick(state.count,state.tick)
-  if(memory?.buffer.byteLength>8388608)throw Error('线性内存超限')
-  return output
+export function selectPlan(compiled,team,tick){
+  const limit=compiled.limits
+  const key=(team.food>=limit.food)|((team.wood>=limit.wood)<<1)|((team.stone>=limit.stone)<<2)|
+    ((team.ore>=limit.ore)<<3)|((team.coin>=limit.coin)<<4)|((team.units.length>=limit.units)<<5)|
+    ((tick-team.born>=limit.age)<<6)|((team.shieldUntil>tick)<<7)|((team.exileUntil>tick)<<8)|
+    ((team.power?.low?1:0)<<9)
+  return compiled.plans[compiled.table[key]]
 }
-parentPort.on('message',({program,state})=>{
-  try{
-    const output=program.kind==='wasm'?wasm(program.binary,state):javascript(program.code,state)
-    const memory=output?.memory??undefined
-    if(memory!==undefined&&(typeof memory!=='object'||JSON.stringify(memory).length>65536))throw Error('团队记忆超限')
-    parentPort.postMessage({actions:sanitize(output),memory})
-  }catch(error){parentPort.postMessage({error:String(error.message).slice(0,120)})}
-})
-parentPort.postMessage('ready')

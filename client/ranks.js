@@ -36,10 +36,10 @@ export function bindRanks(ui,send){
     let summary,hint,empty='暂无参战记录'
     if(view==='results'){
       summary='历届战果 · 最近 50 局'
-      row(header,['纪元','胜者','结局','用时','连通','峰值','击杀','策略'],true)
+      row(header,['纪元','胜者','结局','用时','总分','连通','峰值','击杀','策略'],true)
       for(const result of results)row(body,[result.era,result.winner??'—',result.reason??(result.winner?'一统天下':'限时结束'),
-        duration(result.duration),result.linked??'—',result.peak||'—',result.kills??'—',result.version?'v'+result.version:'—'])
-      hint='最后存活的一方获胜。连续 30 分钟控制 80% 可通行土地也可提前统一。满 1 小时按连通领土、本局峰值、击杀依次判胜。'
+        duration(result.duration),result.score??'—',result.linked??'—',result.peak||'—',result.kills??'—',result.version?'v'+result.version:'—'])
+      hint='最后存活的一方获胜。连续 30 分钟控制 80% 可通行土地也可提前统一。满 1 小时按总分、连通领土、峰值、击杀依次判胜。'
       empty='首个纪元尚未结束'
     }else if(view==='history'){
       summary='我的历代战绩 · 最近 30 代'
@@ -53,10 +53,10 @@ export function bindRanks(ui,send){
       const entries=all?overall:current.map(id=>byId.get(id))
       const rank=entries.findIndex(entry=>entry.id===own)+1
       summary=entries.length+' 方参战'+(own?(rank?'　我的排名 · 第 '+rank+' 名':'　等待参战'):'')
-      row(header,all?['排名','玩家','胜场','局数','峰值和','最高','击杀']:['排名','玩家','状态','连通','峰值','击杀'],true)
+      row(header,all?['排名','玩家','胜场','局数','峰值和','最高','击杀']:['排名','玩家','状态','总分','据点','灭敌势力','连通','峰值','击杀'],true)
       entries.forEach((entry,index)=>{
         const line=row(body,[index+1,entry.name+(entry.id===own?' · 我':''),
-          ...(all?[entry.wins,entry.games,entry.total,entry.best,entry.allKills]:[entry.status,entry.linked,entry.peak,entry.kills])])
+          ...(all?[entry.wins,entry.games,entry.total,entry.best,entry.allKills]:[entry.status,entry.score,entry.points,entry.conquests,entry.linked,entry.peak,entry.kills])])
         line.classList.toggle('mine',entry.id===own)
         line.classList.toggle('medal',index<3)
         const flag=document.createElement('i')
@@ -71,7 +71,7 @@ export function bindRanks(ui,send){
         }
       })
       hint=all?'按胜场、历局连通领土峰值之和、总击杀依次排名。含本局。':
-        '按当前连通格数、本局连通峰值、本局击杀依次排名。灭亡后保留战绩，下一纪元再入场。'
+        '总分为连通格数加据点积分，每消灭一方另得 30 分。独占粮仓半径 18 内 10 秒后，每 5 秒得 18 粮、6 铁和 1 分。后半场积分翻倍。'
     }
     ui('rankSummary').textContent=summary
     ui('rankHint').textContent=hint

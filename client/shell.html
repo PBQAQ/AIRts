@@ -1,8 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-client-version="">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>山河争衡 · 全局策略战场</title>
+<meta name="description" content="山河争衡 · 玩家与 AI 必读。{{FAIR_PLAY}}{{AI_RULE}}对战目标是{{STRATEGY_GOAL}}">
 <style>
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#244f55;color:#f7f2d9;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;--gold:#efce87;--edge:1px solid #ecd19847;font-variant-numeric:tabular-nums}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
@@ -35,6 +36,9 @@ h1,h2,p{margin:0}h1{font:700 22px/1.35 Georgia,"Songti SC",serif;letter-spacing:
 #studio #feedback{color:#ffda8e;overflow-wrap:anywhere;white-space:pre-wrap;max-height:24vh;overflow:auto}
 #studio #feedback:empty{display:none}
 #guideCopy{width:100%;margin-top:12px;color:var(--gold)}
+.fairPlay{color:#ffda8e;font-size:13px;line-height:1.5;margin-top:8px}
+.goal{display:block;color:#f7f2d9;font-weight:600;margin-bottom:4px}
+#guide .fairPlay,#info .fairPlay{font-size:12px}
 #request{width:100%;padding:9px 11px;background:#0e1f1e;border:var(--edge);border-radius:3px;margin-bottom:9px}
 #request::placeholder{color:#aabbb4}
 #copyPrompt{width:100%;color:var(--gold);font-weight:600}
@@ -47,8 +51,9 @@ h1,h2,p{margin:0}h1{font:700 22px/1.35 Georgia,"Songti SC",serif;letter-spacing:
 #studio #current{margin:3px 0;color:#a5dfcd}
 #studio #versions{margin-top:14px}
 #studio details summary{font-size:13px}
-#copyHelp{width:min(460px,94vw);color:inherit;padding:20px}
-#copyHelp::backdrop{background:#091b1db0}
+#copyHelp,#update{width:min(460px,94vw);color:inherit;padding:20px}
+#copyHelp::backdrop,#update::backdrop{background:#091b1db0}
+#updateHint{margin:12px 0 18px}
 #promptText{width:100%;height:40vh;display:block;margin:14px 0;background:#10201f;border:var(--edge);padding:10px}
 @media(max-width:1050px){#stats div{padding:0 10px}#actions button{padding:8px}.brand svg{display:none}select{max-width:120px}}
 @media(max-width:870px){header{flex-wrap:wrap;top:9px;left:10px;right:10px;gap:6px}#stats{order:3;padding:6px 1px}#stats b{font-size:15px}#stats div{padding:0 10px}#tools{right:9px;top:144px}#tools button{padding:7px}#guide,#info{left:10px;bottom:31px}h1{font-size:17px}.brand{padding:6px 9px}#inspect{right:10px;bottom:32px}}
@@ -58,6 +63,8 @@ h1,h2,p{margin:0}h1{font:700 22px/1.35 Georgia,"Songti SC",serif;letter-spacing:
 #identity::backdrop{background:#091b1db0;backdrop-filter:blur(3px)}
 #identity h2{font-size:21px;letter-spacing:.12em}
 #identity p{color:#bed1c6;margin:10px 0 19px;font-size:13px}
+#joinForm{margin:0;padding:0;border:0;min-width:0}
+#storageHint,#storageWarning{display:block;color:#ffc38b;margin:6px 0}
 #nickname{display:block;background:#0d2022;border:var(--edge);width:100%;padding:10px 12px;border-radius:6px;margin:6px 0 14px}
 #patterns{margin:0 0 13px;padding:0;border:none}
 #flags{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:7px}
@@ -123,11 +130,13 @@ button.primary{background:#b3402d;color:#fff2ca;border-color:#fcaa78;box-shadow:
 @media(max-width:650px) and (orientation:portrait){
   #southSea{width:min(30vw,17vh);bottom:45px}
   #southSea:not([hidden])~:is(#guide,#info){max-width:calc(100vw - min(30vw,17vh) - 30px);max-height:calc(50dvh - 33vw - 49px);overflow:auto}
+  #southSea:not([hidden])~#guide{max-height:max(208px,calc(50dvh - 33vw - 49px))}
   #southSea:not([hidden])~#guide small:last-child{display:none}
   #southSea:not([hidden])~#inspect{bottom:auto;top:194px}
 }
-@media(max-width:650px) and (orientation:portrait) and (max-height:800px){
+@media(max-width:650px) and (orientation:portrait) and (max-height:900px){
   #southSea:not([hidden])~#guide small{display:none}
+  #guideCopy{margin-top:6px}
 }
 @media(max-width:390px) and (orientation:portrait){
   .brand{padding:5px}
@@ -183,10 +192,19 @@ button.primary{background:#b3402d;color:#fff2ca;border-color:#fcaa78;box-shadow:
   #career .aiLabel{font-size:9px;margin-left:2px}
   #tools #ranks{padding-inline:5px}
 }
+#objectives button{position:fixed;top:0;left:0;padding:3px 7px;font-size:12px;white-space:nowrap;color:#ffe5a6;background:#142823e8;border:1px solid #eac981;border-radius:4px;box-shadow:0 2px 6px #0006}
+#objectives button:after{content:"◆";position:absolute;left:50%;bottom:-16px;transform:translateX(-50%);color:#ffd584;text-shadow:0 1px 3px black}
+#stores{position:fixed;top:91px;left:20px;font-size:13px;color:#ffde99;background:#172924ed}
+@media(max-width:870px){#stores{top:196px;left:10px;font-size:11px;padding:6px}#objectives button{font-size:10px;padding:2px 4px}}
+#objectives.compact button{font-size:0;padding:2px 5px}
+#objectives.compact button:before{content:attr(data-short);font-size:12px}
+#objectives.compact button:after{font-size:10px}
 </style>
 <canvas id="field"></canvas><div id="shade"></div>
 <svg id="seaBoundary" aria-hidden="true"><path id="dashes"/></svg>
 <canvas id="southSea" hidden class="panel" width="480" height="600" aria-label="南海诸岛附图，东沙群岛、西沙群岛、中沙群岛、南沙群岛"></canvas>
+<div id="objectives" aria-label="战略据点"><button hidden></button><button hidden></button></div>
+<button hidden id="stores" title="点击切换西仓和东仓">查看粮仓</button>
 <header>
 <div class="panel brand"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><rect x="2" y="2" width="44" height="44"/><path d="M10 11v11h27V11M24 7v15M12 29q5 3-1 11m10-13q6 4 1 13m10-13q6 4 1 13"/></svg><div><h1>山河争衡</h1><small id="status">正在连接</small></div></div>
 <div class="panel" id="stats"><div><small>存活势力</small><b>—</b></div><div><small>部队与工人</small><b>—</b></div><div><small>建筑</small><b>—</b></div><div><small>累计训练</small><b>—</b></div><div><small>战损</small><b>—</b></div></div>
@@ -202,56 +220,68 @@ button.primary{background:#b3402d;color:#fff2ca;border-color:#fcaa78;box-shadow:
 </dialog>
 <section id="legend" class="panel" hidden><h2>资源分布</h2><div id="swatches"></div><small>斜线为断供区 · 悬停查看地块</small></section>
 <canvas id="minimap" class="panel" width="512" height="376" hidden aria-label="领土小地图" title="点击或拖动定位 · 白框表示视野"></canvas>
-<section id="guide" class="panel"><h2>神州战场</h2><small>悬停查看地块信息，点击领土放大。深浅双线标出国界，斜纹表示断供。</small><small>地图始终朝北。滚轮缩放，左键平移，放大后可点击小地图定位。</small><button id="guideCopy" aria-live="polite">复制 AI 提示词</button><small>发给 AI 生成策略文件，加入战局时上传。</small></section>
+<section id="guide" class="panel"><h2>神州战场</h2>
+<div class="fairPlay" id="guideRule"><strong class="goal">{{STRATEGY_GOAL}}</strong>{{FAIR_PLAY}}</div>
+<small>悬停查看地块信息，点击领土放大。深浅双线标出国界，斜纹表示断供。</small><small>地图始终朝北。滚轮缩放，左键平移，放大后可点击小地图定位。</small><button id="guideCopy" aria-live="polite" aria-describedby="guideRule">复制 AI 提示词</button><small>发给 AI 生成策略文件，加入战局时上传。</small></section>
 <section id="info" class="panel" hidden><div class="row"><h2 id="name"></h2><button id="edit" class="primary" hidden>上传策略</button></div>
 <div id="lifeStatus"></div>
+<small id="storageWarning" role="status" hidden>浏览器未能保存玩家身份。刷新或关闭本页后将无法恢复当前势力。</small>
 <div id="stock" title="库存与上个五秒周期净产量"></div><small id="domain"></small><small id="people"></small><small id="alert"></small>
-<p id="army"></p><details><summary>建筑与生产</summary><p id="buildings"></p></details><small id="production"></small><small id="execution"></small><div id="log"></div></section>
+<p id="army"></p><details><summary>建筑与生产</summary><p id="buildings"></p></details><small id="production"></small><small id="execution"></small><div id="log"></div>
+<div class="fairPlay"><strong class="goal">{{STRATEGY_GOAL}}</strong>{{FAIR_PLAY}}</div></section>
 <section id="inspect" class="panel" hidden><h2 id="object"></h2><small id="description"></small></section>
 <div id="telemetry"></div><div id="notice" hidden class="panel" role="status"></div>
-<dialog id="identity" class="panel" aria-labelledby="identityTitle">
-<form id="joinForm">
+<dialog id="update" class="panel" aria-labelledby="updateTitle" aria-describedby="updateHint">
+<h2 id="updateTitle">请更新战场客户端</h2>
+<p id="updateHint"></p>
+<button id="updateAction" class="primary"></button>
+</dialog>
+<dialog id="identity" class="panel" aria-labelledby="identityTitle" aria-describedby="joinRule">
+<fieldset id="joinForm" aria-labelledby="identityTitle">
 <h2 id="identityTitle">立旗出征</h2>
+<div class="fairPlay" id="joinRule"><strong class="goal">{{STRATEGY_GOAL}}</strong>{{FAIR_PLAY}}已有势力请用原浏览器和原地址重连。</div>
 <p>开局拥有大本营和两名工人。每纪元最多 1 小时，只能入场一次，灭亡后下一纪元自动参战。连续离线超过 24 小时将退出战局。</p>
+<small id="storageHint" hidden>浏览器限制了本地存储，刷新后可能无法恢复玩家身份。</small>
 <label for="nickname">玩家昵称</label>
 <input id="nickname" required maxlength="12" placeholder="输入 1–12 个字" autocomplete="off">
 <fieldset id="patterns"><legend>选择旗帜</legend><div id="flags"></div></fieldset>
-<div class="row strategyRow"><label for="joinFile">开局策略文件（必选）</label><button id="joinCopy" type="button" aria-live="polite">复制 AI 提示词</button></div>
-<label id="joinUpload"><span id="joinFileName">选择文件或拖到这里</span><input id="joinFile" type="file" accept=".js,.wasm" aria-describedby="joinLimits" required></label>
-<small id="joinLimits">.js ≤ 16 KiB　·　.wasm ≤ 1 MiB</small>
+<div class="row strategyRow"><label for="joinFile">开局策略文件（必选）</label><button id="joinCopy" type="button" aria-live="polite" aria-describedby="joinRule">复制 AI 提示词</button></div>
+<label id="joinUpload"><span id="joinFileName">选择文件或拖到这里</span><input id="joinFile" type="file" accept=".json" aria-describedby="joinLimits" required></label>
+<small id="joinLimits">.json ≤ 16 KiB　·　最多 64 条规则</small><a href="data:application/json;base64,SDK_BASE64" download="strategy.json">下载开局示例</a>
 <div id="formError" role="alert"></div>
-<div class="row"><button id="cancel" type="button">继续观战</button><button class="primary" id="enter" type="submit" disabled>上传并加入</button></div>
-</form></dialog>
+<div class="row"><button id="cancel" type="button">继续观战</button><button class="primary" id="enter" type="button" disabled>上传并加入</button></div>
+</fieldset></dialog>
 <aside id="studio" hidden class="panel" aria-labelledby="title">
 <div class="row"><h2 id="title">上传策略</h2><button id="close">关闭</button></div>
 <p>策略文件仅供你的势力运行，其他玩家和观众无法查看。</p>
 <section>
 <h3><span>1</span>让 AI 写策略</h3>
-<p>复制提示词发给 AI，和它聊聊打法，保存它生成的 <code>strategy.js</code>。已有文件可直接上传。</p>
+<div class="fairPlay" id="studioRule"><strong class="goal">{{STRATEGY_GOAL}}</strong>{{FAIR_PLAY}}{{AI_RULE}}</div>
+<p>复制提示词发给 AI，和它聊聊打法，保存它生成的 <code>strategy.json</code>。已有文件可直接上传。</p>
 <input id="request" aria-label="打法偏好（选填）" maxlength="200" placeholder="打法偏好（选填），如先发展粮木，再用骑兵突袭">
-<button id="copyPrompt" aria-live="polite">复制 AI 提示词</button>
+<button id="copyPrompt" aria-live="polite" aria-describedby="studioRule">复制 AI 提示词</button>
 </section>
 <section>
 <h3><span>2</span>上传策略文件</h3>
-<input id="file" type="file" accept=".js,.wasm" hidden>
+<input id="file" type="file" accept=".json" hidden>
 <button id="chooseFile">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>
-<strong id="fileName">选择文件或拖到这里</strong><small id="fileSize">.js ≤ 16 KiB　·　.wasm ≤ 1 MiB</small>
+<strong id="fileName">选择文件或拖到这里</strong><small id="fileSize">.json ≤ 16 KiB　·　最多 64 条规则</small>
 </button>
 <div id="commands" class="row"><button id="try" disabled>演练一轮</button><button id="publish" class="primary" disabled>上传并发布</button></div>
 <p id="feedback" role="status"></p>
-<p>演练只检查本轮指令。发布通过后立即生效，发布与回滚都会清空策略记忆。</p>
+<p>演练会显示当前局面命中的计划。发布后每 100 毫秒按顺序匹配规则，采用首个符合条件的计划。</p>
 <div class="row" id="versions"><small id="current"></small><button id="undo" disabled>回滚上一版</button></div>
 </section>
 <details><summary>策略接口与建筑、兵种费用</summary>
-<p>每 100 毫秒调用一次 <code>tick(state)</code>。从 <code>state.sites</code> 选址，<code>state.frontier</code> 用于扩建哨站。施工时两表为空。</p>
-<p><code>jobs</code> 按建筑编号设置工人优先级，<code>train</code> 用于征兵，<code>groups</code> 指挥分队。通过 <code>memory</code> 保留跨轮记忆。</p>
-<a id="sdk" href="data:text/plain;charset=utf-8;base64,SDK_BASE64" download="team.rs">下载 Rust 示例</a>
+<p>在 <code>thresholds</code> 设置资源、单位数和时间门槛。在 <code>plans</code> 定义建造、训练和出征计划。</p>
+<p><code>rules</code> 中每项用 <code>when</code> 指定条件，用 <code>then</code> 选择计划。没有命中时采用 <code>default</code>。</p>
+<a id="sdk" href="data:application/json;base64,SDK_BASE64" download="strategy.json">下载 JSON 策略示例</a>
 <div id="catalog"></div></details></aside>
 <dialog id="copyHelp" class="panel" aria-labelledby="copyTitle">
 <h2 id="copyTitle">请手动复制提示词</h2><p>浏览器未允许自动复制。请复制下方已选中的文字，粘贴到 AI 对话中。</p>
 <textarea id="promptText" aria-label="AI 提示词" readonly></textarea>
-<form method="dialog"><button>关闭</button></form>
+<button id="closeCopyHelp" type="button">关闭</button>
 </dialog>
 <script>/*BUNDLE*/</script>
 </html>

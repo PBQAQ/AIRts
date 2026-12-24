@@ -1,17 +1,18 @@
+import {readFileSync} from 'node:fs'
 import {commanderCode,commanderFor,commanderView} from './commanders.js'
-import {Strategies,publish,program} from '../sim/program.js'
+import {Strategies,publish} from '../sim/program.js'
 import {sanitize} from '../sim/players.js'
 
+export const example={kind:'rules',code:readFileSync(new URL('../sdk/strategy.json',import.meta.url),'utf8')}
 export class BenchStrategies extends Strategies {
   commander=commanderFor
   commanderView=commanderView
   decideCommander(team,state,command){
-    let result
-    try{
-      const output=command(state)
-      result={actions:sanitize(output),memory:output.memory}
-    }catch(error){result={error:error.message}}
-    return this.finish(team,state.tick,result)
+    const output=command(state)
+    team.runs++
+    team.lastTick=state.tick
+    team.memory=output.memory
+    return sanitize(output)
   }
 }
 
@@ -30,6 +31,6 @@ export async function seedWorld(world){
   world.scatterOre()
   world.reindex()
   for(const [index,team] of world.teams.entries()){
-    publish(team,program({kind:'js',code:commanderCode(roster[index][2])}))
+    publish(team,{kind:'js',code:commanderCode(roster[index][2])})
   }
 }

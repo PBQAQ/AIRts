@@ -1,6 +1,9 @@
-import {BLUEPRINT,STATS,square} from '../common.js'
+import {BLUEPRINT,STATS,STEP,CYCLE,square} from '../common.js'
 import {tile,size,terrain,centers,walk,adjacent,nearby,yieldTable} from '../atlas.js'
 
+export const harvestStage=10*60*1000/(STEP*CYCLE)
+const stages=4
+const remaining=(world,key)=>Math.max(0,stages-Math.floor((world.wear[key]??0)/harvestStage))
 const neighborhoods=new Map()
 function around(point,radius){
   const key=tile(point)
@@ -53,12 +56,20 @@ export class Domain {
   score=new Float32Array(size)
   veins=new Set()
   used=new Set()
+  sources=new WeakMap()
   version=0
   update(world){
     this.owner.fill(0)
     this.supplied.fill(0)
     this.used.clear()
     this.veins=new Set(world.mines.map(tile))
+    for(const mine of world.mines){
+      const ore=(mine.rich?16:4)*remaining(world,tile(mine))/stages
+      if(mine.ore!==ore){
+        mine.ore=ore
+        world.revision++
+      }
+    }
     const score=this.score
     score.fill(0)
     const pressure=new Map()
@@ -126,6 +137,7 @@ export class Domain {
         }
         item.offline=false
         if(BLUEPRINT[item.kind].resource||item.kind==='watermill'){
+          item.depleted=false
           item.output=item.connected?this.yieldAt(world,team,item,true):0
         }
       }
@@ -142,12 +154,25 @@ export class Domain {
   }
   yieldAt(world,team,point,reserve=false){
     let total=0
+    const keys=[]
+    let depleted=false
+    const take=(key,value)=>{
+      const left=point.kind==='watermill'?stages:remaining(world,key)
+      if(!left){
+        depleted=true
+        return
+      }
+      total+=value*left
+      if(reserve){
+        this.used.add(key)
+        keys.push(key)
+      }
+    }
     if(point.kind==='depot'){
       for(const mine of world.mines){
         const key=tile(mine)
         if(!this.connected(team,key)||this.used.has(key)||square(point,mine)>16**2)continue
-        total+=mine.rich?16:4
-        if(reserve)this.used.add(key)
+        take(key,mine.rich?16:4)
       }
     }else{
       const table=yieldTable[point.kind]
@@ -155,12 +180,15 @@ export class Domain {
       for(const key of around(point,point.kind==='watermill'?9:17)){
         const value=table[terrain[key]]
         if(!value||!this.connected(team,key)||this.used.has(key)||this.veins.has(key))continue
-        total+=value
-        if(reserve)this.used.add(key)
+        take(key,value)
         if(point.kind==='watermill')break
       }
     }
-    return total
+    if(reserve){
+      this.sources.set(point,keys)
+      point.depleted=depleted&&!total
+    }
+    return Math.ceil(total/stages)
   }
   legal(team,point){
     const key=tile(point)

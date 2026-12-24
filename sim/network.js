@@ -3,11 +3,12 @@ import {encodeFrame} from '../replication.js'
 import {TYPES,BUILDINGS,STOCK} from '../common.js'
 import {census} from './economy.js'
 import {size} from '../atlas.js'
-import {rules} from './standings.js'
+import {rules,scoreOf} from './standings.js'
+import {frontView} from './front.js'
 
 function flagsFor(item){
   return (item.left?1:0)|(item.queue?2:0)|(item.staffed?4:0)|(item.offline?8:0)|
-    (item.task===6?16:0)|(item.connected===false?32:0)|(item.abandoned?64:0)
+    (item.task===6?16:0)|(item.connected===false?32:0)|(item.abandoned?64:0)|(item.depleted?128:0)
 }
 
 export function send(socket,type,payload={}){
@@ -22,10 +23,12 @@ export function statistics(world,socket){
     victory:world.era.leader?world.era.since+rules.hold:0,previous:world.results[0]??null,
     count:world.entities.length-world.buildings.length,buildings:world.buildings.length,
     battle:world.battle??null,
+    front:frontView(world),
     focus:team&&{id:team.id,spawn:team.spawn,ore:team.ore,food:team.food,power:team.power,
       life:team.life,exile:team.exileUntil??0,shield:team.shieldUntil,maintenance:team.maintenance??0,
       stock:STOCK.map(key=>team[key]),flow:team.flow,population:{...census({...team}),total:team.population},
-      hunger:team.hunger,debt:team.debt,area:team.area,linked:team.linked,
+      hunger:team.hunger,starved:team.starved??0,debt:team.debt,area:team.area,linked:team.linked,score:scoreOf(team),
+      points:team.round.points??0,defenseCost:team.defenseCost??0,
       details:team.buildings.map(item=>[item.id,item.output,item.zone,item.training]),
       harvested:team.harvested,farmers:team.units.filter(unit=>unit.task===6).length,
       troops:TYPES.map(kind=>team.units.filter(item=>item.kind===kind).length),
@@ -143,7 +146,7 @@ export class Projection {
     const changed=full||this.revision!==world.revision
     const roster=changed&&{
       list:world.teams.filter(team=>!team.inactive).map(team=>[team.id,team.name,team.spawn.x,team.spawn.z,team.bot,team.flag,team.eliminated]),
-      mines:world.mines.map(item=>[item.id,item.x,item.z,item.rich])
+      mines:world.mines.map(item=>[item.id,item.x,item.z,item.rich,item.ore])
     }
     const team=socket.selected
     const focus=(changed||socket.refresh)&&{id:team?.id??0,own:socket.own?.id??0,spawn:team?.spawn,

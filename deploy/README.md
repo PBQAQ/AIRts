@@ -6,9 +6,9 @@
 
 浏览器通过 HTTPS 和 WSS 访问西安 Nginx。Nginx 转到本机 `127.0.0.1:18101`，经 FRP 加密隧道到 NAS 的 `127.0.0.1:8791`，再由 Docker 转发到 `server:3000`。公网入口使用现有域名证书和 443 端口，80 端口重定向到 HTTPS。两个中转端口均只绑定回环地址。
 
-- `index.html` 是固定连接 `wss://airts.seannashome.top/live` 的发布包。JS、渲染资源和 Rust 示例已内嵌。`/AIRts.html` 让浏览器直接下载相同文件。
+- `index.html` 是固定连接 `wss://airts.seannashome.top/live` 的发布包。JS、渲染资源和 JSON 策略示例已内嵌。`/AIRts.html` 让浏览器直接下载相同文件。
 - 玩家身份保存在浏览器本地。网页与下载文件的存储空间通常分开，换浏览器、移动文件或清理站点数据后可能无法找回原身份。
-- 线上是开放战局。访问者可以观战，上传有效的 JS 或 WASM 策略后即可入场。服务端在工作线程中运行策略。部署未增加邀请码或账户系统。
+- 线上是开放战局。访问者可以观战，上传有效的 JSON 规则后即可入场。服务端在发布时编译规则，实战直接查表。部署未增加邀请码或账户系统。
 - `airts-server-1` 使用非 root 用户、只读根文件系统和独立卷 `airts_world`。存档位于 `/data/realms.json`。首次上线时新建空卷，未导入本地数据。测试阵容和指挥官仅用于 `bench/`。
 - 空世界继续发送观战帧，首名玩家入场时开始计算纪元时间。重启和常规更新保留正式服进度。存档包含玩家身份和策略，应限制备份访问权限。
 
@@ -20,7 +20,7 @@
 npm ci
 npm run build
 npm test
-tar -czf /tmp/airts-release.tar.gz Dockerfile .dockerignore compose.yml package.json package-lock.json index.html server.js atlas.js codec.js common.js land.js replication.js sim/*.js sdk/team.rs
+tar -czf /tmp/airts-release.tar.gz Dockerfile .dockerignore compose.yml package.json package-lock.json index.html server.js atlas.js codec.js common.js land.js replication.js release.js sim/*.js sdk/strategy.json
 ```
 
 通过已有的 NAS 管理通道传输发布包。将其解压到 AIRts 发布目录，始终使用 Compose 项目名 `airts`。首次部署前检查 `docker volume ls`，如果已有同名卷，先确认它的归属。更新前保存上一个发布包并备份正式卷。镜像仅安装生产依赖。
@@ -32,6 +32,8 @@ docker compose ps
 curl -fsS http://127.0.0.1:8791/health
 docker compose logs --tail 50 server
 ```
+
+每次发布或回滚要一起替换服务端和同批构建的 `index.html`，无需手填客户端版本。服务启动后核对 `/health` 中的 `protocol` 和 `clientVersion`，后者应等于下载文件开头的 `data-client-version`。页面内容变化后，已打开的旧网页需要刷新，旧下载版需要重新下载并在原路径替换。
 
 ### 首次接入 FRP
 

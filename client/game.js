@@ -11,13 +11,43 @@ const ui=id=>document.getElementById(id)
 const canvas=ui('field')
 const scoreboard=[...document.querySelectorAll('#stats b')]
 const address=LIVE_URL||((location.protocol==='https:'?'wss://':'ws://')+location.host+'/live')
+const clientVersion=document.documentElement.dataset.clientVersion
 const key=LIVE_URL?'realms.rts.1.'+address:'realms.rts.1'
 let scene,minimap,socket,own,focus,stats,studio,ranks,players=[],selectedId=null,hover=null
-let openingStrategy
+let openingStrategy,playerKey=null
+try{playerKey=localStorage.getItem(key)}
+catch{ui('storageHint').hidden=false}
 const encoder=new TextEncoder()
 let sent=0,traffic=0
 let frames=0,bytes=0,since=performance.now(),timer
 const mark=(element,text)=>{if(element.textContent!==String(text))element.textContent=text}
+const objectives=Array.from(ui('objectives').children)
+function displayFront(front){
+  scene.front=front
+  for(const [index,button] of objectives.entries()){
+    const point=front?.points[index]
+    if(!point){button.hidden=true;continue}
+    const state=point.contested?'争夺中':point.challenger?Math.floor(point.progress*100/front.capture)+'%':
+      point.owner?players[point.owner]?.[1]??'已占':'中立'
+    mark(button,point.name+' · '+state)
+    button.title=button.textContent+'，点击查看'
+    button.dataset.short=point.name[0]
+    button.setAttribute('aria-label',button.textContent)
+    button.style.borderColor=players[point.owner||point.challenger]?.[7]??'#eac981'
+    button.onclick=()=>{selectedId=null;scene.go(point,78)}
+  }
+  ui('stores').hidden=!front
+}
+function placeObjectives(){
+  ui('objectives').classList.toggle('compact',scene.span>innerWidth*1.35||scene.wide&&innerWidth<700)
+  for(const [index,button] of objectives.entries()){
+    const point=scene.front?.points[index]
+    if(!point){button.hidden=true;continue}
+    const pos=scene.cursor.set(point.x,scene.land.height(point.x,point.z)+1,point.z).project(scene.camera)
+    button.hidden=Math.abs(pos.x)>1||Math.abs(pos.y)>1||Math.abs(pos.z)>1
+    if(!button.hidden)button.style.transform='translate('+Math.round((pos.x+1)*innerWidth/2)+'px,'+Math.round((1-pos.y)*innerHeight/2)+'px) translate(-50%,-130%)'
+  }
+}
 function notice(message,hold=false){
   clearTimeout(timer)
   ui('notice').hidden=false
@@ -32,9 +62,9 @@ function send(type,body={}){
   return true
 }
 function joinStatus(text='',busy=false){
-  ui('joinForm').inert=busy
+  ui('joinForm').disabled=busy
   ui('enter').disabled=busy||!openingStrategy
-  mark(ui('enter'),busy?'正在试运行…':'上传并加入')
+  mark(ui('enter'),busy?'正在检查规则…':'上传并加入')
   mark(ui('formError'),text)
 }
 function choose(id){
@@ -55,6 +85,7 @@ function info(message){
   mark(ui('status'),eraClock(message))
   ui('status').classList.toggle('ending',message.restarting||message.ends-message.tick<=60000/STEP)
   scene.campFocus=message.focus
+  displayFront(message.front)
   const values=[message.players,message.count,message.buildings,message.totals.trained,message.totals.kills]
   scoreboard.forEach((element,index)=>mark(element,values[index].toLocaleString()))
   ui('battle').disabled=!message.battle
@@ -68,9 +99,11 @@ function info(message){
     row.children[2].classList.toggle('loss',change<0)
   })
   const pop=team.population
-  mark(ui('domain'),'领土 '+team.area+' 格 · 连通 '+team.linked+' 格 · 供能 '+team.power.supply+' / 需求 '+team.power.demand)
+  mark(ui('domain'),'领土 '+team.area+' 格 · 连通 '+team.linked+' 格 · 供能 '+team.power.supply+' / 需求 '+team.power.demand+' · 总分 '+team.score+'（据点 '+team.points+'）')
+  ui('people').title='维护费已含防御设施 '+team.defenseCost+' 钱'
   mark(ui('people'),'人口 '+pop.total+' / '+pop.capacity+' · 可征 '+pop.free+' · 税 '+pop.income+' · 饷 '+pop.wages+' · 维护 '+team.maintenance+' / 5 秒')
-  mark(ui('alert'),[team.power.low?'局部缺电':'',team.area>team.linked?'部分断供':'',team.hunger?'缺粮停征':'',team.debt?'欠饷减伤':'',team.reason].filter(Boolean).join(' · '))
+  const hunger=team.starved?'缺粮停征，本期饿死 '+team.starved+' 人':team.hunger?'缺粮停征':''
+  mark(ui('alert'),[hunger,team.power.low?'局部缺电':'',team.area>team.linked?'部分断供':'',team.debt?'欠饷减伤':'',team.reason].filter(Boolean).join(' · '))
   const summarize=(kinds,counts)=>kinds.flatMap((kind,index)=>counts[index]?[TITLES[kind]+' '+counts[index]]:[]).join('　')
   mark(ui('army'),summarize(TYPES,team.troops))
   mark(ui('buildings'),summarize(BUILDINGS,team.structures))
@@ -85,7 +118,7 @@ function info(message){
   else if(team.shield>message.tick)state+=' · 保护剩余 '+seconds(team.shield)+' 秒，出击后解除'
   mark(ui('lifeStatus'),state)
   if(team.id!==own)return
-  mark(ui('execution'),team.eliminated?'策略已停止':!team.kind?'等待上传策略 · 工人已就绪':(team.kind==='js'?'QuickJS':'WASM')+' · v'+team.version+' · 已执行 '+team.runs.toLocaleString()+' 轮'+(team.failures?' · 连续异常 '+team.failures+' 次':''))
+  mark(ui('execution'),team.eliminated?'策略已停止':!team.kind?'等待上传策略 · 工人已就绪':'JSON 规则'+' · v'+team.version+' · 已执行 '+team.runs.toLocaleString()+' 轮'+(team.failures?' · 连续异常 '+team.failures+' 次':''))
   ui('log').replaceChildren(...team.log.slice(0,3).map(event=>{
     const row=document.createElement('div')
     row.textContent=new Date(event.ts).toLocaleTimeString('zh-CN',{hour12:false})+'　'+event.message
@@ -105,12 +138,16 @@ function receive(message){
     }
     ui('players').value=focus?.id??0
     scene.setFactions(message.list)
-    scene.mines=message.mines.map(([id,x,z,rich])=>({id,x,z,rich,kind:'ore'}))
+    scene.mines=message.mines.map(([id,x,z,rich,ore])=>({id,x,z,rich,ore,kind:'ore'}))
   }else if(message.type==='welcome'){
     if(message.key){
-      localStorage.setItem(key,message.key)
+      playerKey=message.key
+      try{localStorage.setItem(key,playerKey)}
+      catch{ui('storageWarning').hidden=false}
       ui('identity').close()
-      ui('joinForm').reset()
+      ui('nickname').value=''
+      for(const input of ui('flags').querySelectorAll('input'))input.checked=false
+      ui('joinFile').value=''
       mark(ui('joinFileName'),'选择文件或拖到这里')
       openingStrategy=null
       joinStatus()
@@ -167,6 +204,20 @@ function applyFrame(frame){
   ui('join').disabled=false
 }
 
+function requireUpdate(){
+  ui('notice').hidden=true
+  mark(ui('status'),'需要更新客户端')
+  const file=location.protocol==='file:'
+  mark(ui('updateHint'),file?'请下载新版 HTML，替换原路径下的文件，再用原浏览器打开，以便恢复玩家身份。':'服务器只接受当前发布的客户端。刷新页面后即可重新连接。')
+  const action=ui('updateAction')
+  mark(action,file?'下载最新版':'刷新页面')
+  action.onclick=()=>{
+    if(file)location.assign(new URL('/AIRts.html',address.replace(/^ws/,'http')))
+    else location.reload()
+  }
+  ui('update').showModal()
+}
+
 function connect(){
   const connection=new WebSocket(address)
   socket=connection
@@ -177,7 +228,7 @@ function connect(){
   }
   arm()
   connection.binaryType='arraybuffer'
-  connection.onopen=()=>send('hello',{protocol:PROTOCOL,key:localStorage.getItem(key),focus:focus?.id})
+  connection.onopen=()=>send('hello',{protocol:PROTOCOL,clientVersion,key:playerKey,focus:focus?.id})
   connection.onmessage=event=>{
     if(socket!==connection)return
     const payload=event.data
@@ -206,10 +257,10 @@ function connect(){
   connection.onclose=event=>{
     clearTimeout(watchdog)
     if(socket!==connection)return
-    if(ui('joinForm').inert)joinStatus('连接中断，请在重连后重试')
+    if(ui('joinForm').disabled)joinStatus('连接中断，请在重连后重试')
     clearWorld()
+    if(event.code===4001)return requireUpdate()
     mark(ui('status'),'连接中断')
-    if(event.code===4001)return notice('战场协议已更新，请刷新页面',true)
     notice('正在重新连接战场…',true)
     setTimeout(connect,1500)
   }
@@ -260,7 +311,7 @@ function bind(){
     ui('flags').append(choice)
   }
   ui('cancel').onclick=()=>ui('identity').close()
-  ui('identity').oncancel=event=>{if(ui('joinForm').inert)event.preventDefault()}
+  ui('identity').oncancel=event=>{if(ui('joinForm').disabled)event.preventDefault()}
   ui('joinFile').onchange=async event=>{
     const picker=event.currentTarget
     const file=picker.files[0]
@@ -280,12 +331,26 @@ function bind(){
       joinStatus(error.message)
     }
   }
-  ui('joinForm').onsubmit=event=>{
-    event.preventDefault()
-    if(event.currentTarget.inert||!openingStrategy)return
-    const flag=new FormData(event.currentTarget).get('flag')
-    if(!send('join',{name:ui('nickname').value,flag,...openingStrategy}))return joinStatus('正在连接服务器，请稍后重试')
+  function join(){
+    if(ui('joinForm').disabled||!openingStrategy)return
+    const name=ui('nickname').value.trim()
+    if(!name){
+      joinStatus('请输入玩家昵称')
+      return ui('nickname').focus()
+    }
+    const flag=ui('flags').querySelector('input:checked')?.value
+    if(!flag){
+      joinStatus('请选择旗帜')
+      return ui('flags').querySelector('input').focus()
+    }
+    if(!send('join',{name,flag,...openingStrategy}))return joinStatus('正在连接服务器，请稍后重试')
     joinStatus('',true)
+  }
+  ui('enter').onclick=join
+  ui('nickname').onkeydown=event=>{
+    if(event.key!=='Enter'||event.isComposing||event.keyCode===229||event.repeat)return
+    event.preventDefault()
+    join()
   }
   ui('influence').onclick=()=>{
     hover=null
@@ -295,6 +360,13 @@ function bind(){
   }
   ui('all').onclick=()=>own?scene.reset():choose(0)
   ui('battle').onclick=()=>{if(stats?.battle){selectedId=null;scene.go(stats.battle,61)}}
+  let nextPoint=0
+  ui('stores').onclick=()=>{
+    if(!stats?.front)return
+    const points=stats.front.points
+    selectedId=null
+    scene.go(points[nextPoint++%points.length],88)
+  }
   ui('more').onclick=()=>scene.zoom(.72)
   ui('less').onclick=()=>scene.zoom(1.38)
   canvas.oncontextmenu=event=>event.preventDefault()
@@ -329,7 +401,7 @@ function bind(){
     drag=null
   }
   addEventListener('keydown',event=>{
-    if(ui('copyHelp').open||ui('identity').open||ui('career').open)return
+    if(ui('copyHelp').open||ui('identity').open||ui('career').open||ui('update').open)return
     if(event.key==='Escape')ui('studio').hidden=true
     if(!ui('studio').hidden||event.target.matches('button,input,select,textarea'))return
     if(event.code==='Space'){event.preventDefault();ui('all').click()}
@@ -340,6 +412,7 @@ function draw(now){
   const selected=selectedId===null?null:scene.entities.find(item=>item?.id===selectedId)
   scene.render(now,selected)
   minimap.draw()
+  placeObjectives()
   const item=hover??selected
   ui('inspect').hidden=!item
   if(item){
@@ -348,7 +421,7 @@ function draw(now){
       const spec=STATS[item.kind]??BLUEPRINT[item.kind]
       const detail=stats?.focus?.details.find(row=>row[0]===item.id)
       const zone=detail&&stats.focus.power.zones[detail[2]]
-      const status=item.flags&1?'施工中':item.flags&64?'失控，可接管':item.flags&32?'断供':item.flags&8?'缺电':item.flags&2?'训练中':spec.resource?(item.flags&4?'生产中':'等待工人'):''
+      const status=item.flags&1?'施工中':item.flags&64?'失控，可接管':item.flags&32?'断供':item.flags&128?'资源枯竭':item.flags&8?'缺电':item.flags&2?'训练中':spec.resource?(item.flags&4?'生产中':'等待工人'):''
       mark(ui('description'),['耐久 '+item.hp+'/'+spec.hp,status,spec.resource&&detail?'潜在产量 '+(detail[1]??0)+LABELS[spec.resource]+'/5秒':'',zone?'区域供需 '+zone.supply+'/'+zone.demand:'',Math.round(item.x)+' / '+Math.round(item.z)].filter(Boolean).join(' · '))
     }else if(!item.owner&&BLUEPRINT[item.kind]){
       mark(ui('object'),'无主废墟 · '+TITLES[item.kind])
@@ -358,7 +431,7 @@ function draw(now){
       mark(ui('object'),names[terrain[index]]+' · '+(players[Math.abs(owner)]?.[1]??'中立'))
       mark(ui('description'),(owner<0?'断供 · ':'')+'坐标 '+Math.round(item.x)+' / '+Math.round(item.z))
     }else{
-      mark(ui('object'),(item.rich?'富铁矿 · 16':'铁矿 · 4')+' 铁 / 5 秒')
+      mark(ui('object'),(item.rich?'富铁矿':'铁矿')+' · '+(item.ore===0?'已枯竭':(item.ore??(item.rich?16:4))+' 铁 / 5 秒'))
       mark(ui('description'),'坐标 '+Math.round(item.x)+' / '+Math.round(item.z))
     }
   }

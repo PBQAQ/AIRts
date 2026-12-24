@@ -9,7 +9,8 @@
 !common.js
 !land.js
 !replication.js
+!release.js
 !sim/
 !sim/*.js
 !sdk/
-!sdk/team.rs
+!sdk/strategy.json

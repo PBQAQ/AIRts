@@ -47,8 +47,22 @@ function maintain(world,team,unit,order){
   }
   return true
 }
+function resolveEnemy(world,team,attack){
+  if(typeof attack!=='string')return world.teams[attack-1]
+  let best,score=Infinity
+  for(const other of world.teams){
+    if(other===team||other.eliminated||other.shieldUntil>world.tick)continue
+    const target=other.buildings[0]??other.units[0]
+    if(!target)continue
+    const value=attack==='weakest'?other.units.length:square(team.spawn,target)
+    if(value<score){best=other;score=value}
+  }
+  return best
+}
 export function march(world,team,plan){
-  if(team.shieldUntil>world.tick&&(plan.attack||plan.groups?.some(order=>['raid','attack','capture'].includes(order.mode)))){
+  const enemy=resolveEnemy(world,team,plan.attack)
+  const rally=typeof plan.rally==='string'?world.front.points[plan.rally==='west'?0:plan.rally==='east'?1:-1]:plan.rally
+  if(team.shieldUntil>world.tick&&(enemy||plan.groups?.some(order=>['raid','attack','capture'].includes(order.mode)))){
     team.shieldUntil=0
     world.record(team,'主动出击，解除保护')
   }
@@ -59,7 +73,6 @@ export function march(world,team,plan){
   }
   const home=team.buildings.find(item=>BLUEPRINT[item.kind].root)??team.buildings[0]??team.spawn
   const danger=nearest(world,{...home,owner:team.id,kind:'hq'},28,other=>STATS[other.kind]?.damage)
-  const enemy=world.teams[plan.attack-1]
   const objective=enemy&&enemy!==team?((plan.priority&&(
     enemy.buildings.find(item=>item.kind===plan.priority)??enemy.units.find(item=>item.kind===plan.priority)
   ))??enemy.buildings[0]??enemy.units[0]):null
@@ -78,7 +91,7 @@ export function march(world,team,plan){
     let dest=goal
     unit.task=goal?4:5
     if(!goal){
-      const anchor=order??(plan.rally&&occupied(plan.rally)?plan.rally:home)
+      const anchor=order??(rally&&occupied(rally)?rally:home)
       const angle=(unit.id%7-3)*1.65
       const heading=Math.atan2(anchor.z-home.z,anchor.x-home.x)
       const depth=ranged(unit)?-4:2
@@ -136,7 +149,8 @@ export function combat(world){
     world.shots.push([item.id,target.id])
     if(ranged(item)){
       const delay=Math.ceil(Math.sqrt(square(item,target))/(spec.demolition?2.6:5))
-      world.projectiles.push({id:target.id,x:target.x,z:target.z,owner:item.owner,damage,at:world.tick+delay,splash:!!spec.demolition})
+      world.projectiles.push({id:target.id,x:target.x,z:target.z,owner:item.owner,damage,at:world.tick+delay,
+        splash:!!spec.demolition})
     }else addHit(target,damage,item.owner)
   }
   world.projectiles=world.projectiles.filter(shot=>{

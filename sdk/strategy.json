@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "thresholds": {"units": 12, "food": 30, "coin": 12, "age": 450},
+  "plans": {
+    "rebuild": {"build": ["town"]},
+    "grow": {
+      "build": ["lumber", "farm", "barracks", "quarry", "house", "mill", "range", "farm", "depot", "outpost"],
+      "train": ["worker", "guard", "archer"],
+      "workers": 6
+    },
+    "raid": {
+      "build": ["farm", "lumber", "barracks", "house", "mill", "range", "farm", "tower", "outpost", "house", "outpost"],
+      "train": ["worker", "archer", "guard"],
+      "workers": 6,
+      "attack": "weakest",
+      "priority": "hq",
+      "send": 16
+    }
+  },
+  "rules": [
+    {"when": {"exile": true}, "then": "rebuild"},
+    {"when": {"units": true, "shield": false, "coin": true, "food": true}, "then": "raid"},
+    {"when": {"age": true, "units": true}, "then": "raid"}
+  ],
+  "default": "grow"
+}

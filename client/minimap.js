@@ -50,6 +50,15 @@ export class Minimap {
     if(canvas.hidden!==hidden)canvas.hidden=hidden
     if(hidden)return
     context.drawImage(this.layer,0,0)
+    for(const point of scene.front?.points??[]){
+      context.beginPath()
+      context.arc(point.x*canvas.width/1024,point.z*canvas.height/752,7,0,Math.PI*2)
+      context.fillStyle=point.contested?'#ff765b':'#ffe093'
+      context.fill()
+      context.strokeStyle='#361a0d'
+      context.lineWidth=2
+      context.stroke()
+    }
     context.save()
     context.beginPath()
     for(const {point} of scene.footprint)context.lineTo(point.x*canvas.width/1024,point.z*canvas.height/752)

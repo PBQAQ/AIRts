@@ -2,11 +2,12 @@ import {BLUEPRINT,STOCK,square} from '../common.js'
 import {centers,nearby,terrain,tile,walk} from '../atlas.js'
 import {randomHome} from './terrain.js'
 import {recordLife,rules} from './standings.js'
+import {resetFront} from './front.js'
 
 export function resetArmy(team,tick){
   Object.assign(team,{units:[],buildings:[],memory:{},failures:0,lastTick:null,last:'',
-    food:0,wood:0,stone:0,ore:0,coin:0,population:0,hunger:0,debt:false,flow:{},
-    harvested:0,mined:0,kills:0,trained:0,runs:0,eliminated:true,maintenance:0,
+    food:0,wood:0,stone:0,ore:0,coin:0,population:0,hunger:0,starved:0,debt:false,flow:{},
+    harvested:0,mined:0,kills:0,trained:0,runs:0,eliminated:true,maintenance:0,defenseCost:0,
     exileUntil:0,shieldUntil:0,peak:0,born:tick,arrears:0})
   delete team.lastHitBy
   delete team.eliminatedBy
@@ -67,6 +68,8 @@ function eliminate(world,team){
   recordLife(world,team,team.exileUntil?'流亡失败':'全军覆没')
   team.eliminated=true
   team.eliminatedBy=team.lastHitBy
+  const victor=world.teams[team.lastHitBy-1]
+  if(victor)victor.round.conquests=(victor.round.conquests??0)+1
   team.shieldUntil=team.exileUntil=0
   for(const item of team.buildings)world.abandon(item)
   team.buildings=[]
@@ -76,6 +79,7 @@ function eliminate(world,team){
   team.population=team.maintenance=0
   team.debt=false
   team.hunger=0
+  team.starved=0
   team.last=''
   for(const key of STOCK)team[key]=0
   world.projectiles=world.projectiles.filter(shot=>shot.owner!==team.id)
@@ -154,5 +158,6 @@ export function newEra(world){
   world.refresh()
   for(const team of order)if(!team.inactive)deploy(world,team)
   world.scatterOre()
+  resetFront(world)
   world.revision++
 }

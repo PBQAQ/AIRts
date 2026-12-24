@@ -1,26 +1,14 @@
-import {JS_MAX_BYTES,WASM_MAX_BYTES} from '../common.js'
+import {STRATEGY_MAX_BYTES} from '../common.js'
 import {strategyPrompt} from './prompt.js'
 
 export async function readStrategy(file){
-  const extension=file.name.split('.').pop().toLowerCase()
-  if(!file.name.includes('.')||!['js','wasm'].includes(extension))throw Error('请选择 .js 或 .wasm 文件')
-  if(!file.size)throw Error('文件是空的，请重新选择')
-  if(extension==='js'&&file.size>JS_MAX_BYTES)throw Error('JavaScript 文件不能超过 16 KiB')
-  if(extension==='wasm'&&file.size>WASM_MAX_BYTES)throw Error('WASM 文件不能超过 1 MiB')
-  const buffer=await file.arrayBuffer()
-  if(extension==='js'){
-    let code
-    try{code=new TextDecoder('utf-8',{fatal:true}).decode(buffer)}
-    catch{throw Error('请将 .js 文件保存为 UTF-8 编码')}
-    if(!code.trim())throw Error('文件中没有策略代码')
-    if(code.trimStart().startsWith('```'))throw Error('请只保存代码，去掉 AI 回复中的 Markdown 代码围栏')
-    return {kind:'js',code}
-  }
-  if(buffer.byteLength<8||new DataView(buffer).getUint32(0,true)!==0x6d736100)throw Error('请选择有效的 .wasm 文件')
-  const bytes=new Uint8Array(buffer)
-  let chars=''
-  for(let offset=0;offset<bytes.length;offset+=8192)chars+=String.fromCharCode(...bytes.subarray(offset,offset+8192))
-  return {kind:'wasm',binary:btoa(chars)}
+  if(!/\.json$/i.test(file.name))throw Error('请选择 .json 规则文件')
+  if(!file.size||file.size>STRATEGY_MAX_BYTES)throw Error('请选择非空的 JSON 文件，最大 16 KiB')
+  let code
+  try{code=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())}
+  catch{throw Error('请将 .json 文件保存为 UTF-8 编码')}
+  try{JSON.parse(code)}catch{throw Error('请上传有效的 JSON 文件，去掉 Markdown 代码围栏和注释')}
+  return {kind:'rules',code}
 }
 
 export function bindStudio(ui,send,notice){
@@ -46,6 +34,7 @@ export function bindStudio(ui,send,notice){
   ui('guideCopy').onclick=event=>copy(event.currentTarget,'')
   ui('joinCopy').onclick=event=>copy(event.currentTarget,'')
   ui('copyPrompt').onclick=event=>copy(event.currentTarget,ui('request').value.trim())
+  ui('closeCopyHelp').onclick=()=>ui('copyHelp').close()
   ui('edit').onclick=()=>{if(owner)panel.hidden=false}
   ui('close').onclick=()=>panel.hidden=true
 
@@ -123,7 +112,7 @@ export function bindStudio(ui,send,notice){
       if(team.id!==owner)return
       canUndo=team.undo
       controls()
-      ui('current').textContent=team.kind?(team.eliminated?team.waiting!=null?'候补中':'等待下一纪元':'运行中')+' · '+team.kind.toUpperCase()+' · v'+team.version:'尚未发布策略'
+      ui('current').textContent=team.kind?(team.eliminated?team.waiting!=null?'候补中':'等待下一纪元':'运行中')+' · '+'JSON 规则'+' · v'+team.version:'尚未发布策略'
     },
     feedback(message){
       busy=false

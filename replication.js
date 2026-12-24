@@ -2,7 +2,7 @@ import {PositionStream} from './codec.js'
 import {TYPES,BUILDINGS} from './common.js'
 import {size} from './atlas.js'
 
-export const PROTOCOL=2
+export const PROTOCOL=3
 const kinds=[...TYPES,...BUILDINGS]
 const FULL=1,ROSTER=2,FOCUS=4,STATS=8,LAND=16,ENTITIES=32,SHOTS=64
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true})

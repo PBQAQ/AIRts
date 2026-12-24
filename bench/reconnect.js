@@ -7,15 +7,20 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import WebSocket from 'ws'
 import {PROTOCOL,FrameReader} from '../replication.js'
+import {stampClient,verifyClient} from '../release.js'
 import {Scene} from '../client/scene.js'
 
 const dir=await mkdtemp(join(tmpdir(),'pinewatch-test-'))
-let server,address
+let server,address,clientVersion
 const clients=new Set()
 async function start(){
   server=spawn(process.execPath,['server.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'0',WORLD_DIR:dir},stdio:['ignore','pipe','inherit']})
   const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(10000)})
   address=line.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0]
+  const html=await (await fetch(address)).text()
+  clientVersion=verifyClient(html)
+  assert.ok(clientVersion)
+  assert.throws(()=>verifyClient(html+'changed'),/重新构建/)
 }
 async function stop(){
   for(const socket of clients)socket.terminate()
@@ -27,10 +32,26 @@ async function stop(){
   }
 }
 
-async function connect(key,focus){
+function openSocket(){
   const socket=new WebSocket(address.replace('http','ws')+'/live')
   clients.add(socket)
   socket.binaryType='arraybuffer'
+  return socket
+}
+
+async function refused(code,...messages){
+  const socket=openSocket()
+  let received=0
+  socket.on('message',()=>received++)
+  await once(socket,'open',{signal:AbortSignal.timeout(4000)})
+  const closed=once(socket,'close',{signal:AbortSignal.timeout(4000)})
+  for(const message of messages)socket.send(JSON.stringify(message))
+  assert.equal((await closed)[0],code)
+  assert.equal(received,0)
+}
+
+async function connect(key,focus){
+  const socket=openSocket()
   const queue=[]
   let wake
   socket.on('message',(packet,binary)=>{
@@ -39,7 +60,7 @@ async function connect(key,focus){
   })
   await once(socket,'open',{signal:AbortSignal.timeout(4000)})
   const send=(type,body={})=>socket.send(JSON.stringify({type,...body}))
-  send('hello',{protocol:PROTOCOL,key,focus})
+  send('hello',{protocol:PROTOCOL,clientVersion,key,focus})
   const read=async()=>{
     if(!queue.length)await new Promise((resolve,reject)=>{
       const timeout=setTimeout(()=>reject(Error('等待消息超时')),4000)
@@ -90,6 +111,21 @@ function snapshot(frame,owner,size=1){
 
 try{
   await start()
+  const hello={type:'hello',protocol:PROTOCOL,clientVersion}
+  const previousVersion=verifyClient(stampClient('<html data-client-version="">旧版</html>'))
+  assert.notEqual(previousVersion,clientVersion)
+  await refused(4001,{type:'hello',protocol:PROTOCOL})
+  await refused(4001,{...hello,clientVersion:previousVersion})
+  await refused(4001,{...hello,clientVersion:[clientVersion]})
+  await refused(4001,{...hello,protocol:PROTOCOL-1})
+  await refused(4001,{...hello,protocol:PROTOCOL+1})
+  await refused(1008,{type:'standings'},hello)
+  const duplicate=await connect()
+  await duplicate.frame()
+  const closed=once(duplicate.socket,'close',{signal:AbortSignal.timeout(4000)})
+  duplicate.send('hello',{protocol:PROTOCOL,clientVersion})
+  assert.equal((await closed)[0],1008)
+  console.log('缺失版本、同协议旧版、无效版本、不同协议和违规握手均被拒绝')
   const first=await connect()
   const empty=await first.frame()
   snapshot(empty,0,0)
@@ -98,6 +134,8 @@ try{
   const profile={name:'断线演练',flag:'青龙'}
   const health=async()=>await (await fetch(address+'/health')).json()
   const before=await health()
+  assert.equal(before.protocol,PROTOCOL)
+  assert.equal(before.clientVersion,clientVersion)
   for(const field of ['players','ai','scripts','units','buildings','runs'])assert.equal(before[field],0)
   for(const invalid of [{},{kind:'js',code:' '},{kind:'js',code:'function tick(){return null}'},
     {kind:'wasm',binary:'AGFzbQEAAAA='}]){
@@ -107,8 +145,14 @@ try{
     assert.ok(failure.text)
     assert.equal((await health()).players,before.players)
   }
-  const code='function tick(state){if(state.army.worker!==2||state.buildings[0].kind!=="hq")throw Error("开局异常");return {memory:{rounds:(state.memory.rounds||0)+1}}}'
-  first.send('join',{...profile,kind:'js',code})
+  const invalidRules={kind:'rules',code:JSON.stringify({version:1,plans:{idle:{}},rules:Array(65).fill({}),default:'idle'})}
+  first.send('join',{...profile,...invalidRules})
+  const blocked=await first.reply()
+  assert.equal(blocked.type,'joinError')
+  assert.match(blocked.text,/64/)
+  assert.equal((await health()).players,0)
+  const code=JSON.stringify({version:1,plans:{train:{train:['worker'],workers:3}},rules:[],default:'train'})
+  first.send('join',{...profile,kind:'rules',code})
   const welcome=await first.reply()
   assert.equal(welcome.type,'welcome')
   const {own,key}=welcome
@@ -117,12 +161,27 @@ try{
   let joined
   do{joined=await first.frame()}while(joined.focus?.own!==own)
   assert.ok(joined.focus.editable)
-  assert.equal(joined.stats.focus.kind,'js')
+  assert.equal(joined.stats.focus.kind,'rules')
   assert.equal(joined.stats.focus.version,1)
   assert.equal(joined.stats.focus.runs,1)
   assert.equal(joined.stats.focus.failures,0)
   assert.equal(joined.stats.focus.undo,false)
   assert.ok(!('auto' in joined.stats.focus))
+  for(const type of ['preview','publish']){
+    first.send(type,{id:own,...invalidRules})
+    const refused=await first.reply()
+    assert.equal(refused.type,'feedback')
+    assert.match(refused.text,/64/)
+    assert.ok(!refused.published)
+  }
+  assert.equal((await health()).strategies.rejected,6)
+  const next={kind:'rules',code:JSON.stringify({version:1,plans:{hold:{farm:3}},rules:[],default:'hold'})}
+  first.send('preview',{...next,id:own})
+  assert.match((await first.reply()).text,/"farm":3/)
+  first.send('publish',{...next,id:own})
+  assert.ok((await first.reply()).published)
+  first.send('undo',{id:own})
+  assert.ok((await first.reply()).published)
   first.socket.terminate()
   const viewer=await connect(null,own)
   const viewed=await viewer.frame()
@@ -158,7 +217,8 @@ try{
   const file=join(dir,'realms.json')
   const saved=JSON.parse(await readFile(file,'utf8'))
   assert.equal(saved.teams[own-1].program.code,code)
-  assert.equal(saved.teams[own-1].memory.rounds,saved.teams[own-1].runs)
+  assert.ok(saved.teams[own-1].runs>joined.stats.focus.runs)
+  assert.equal(saved.teams[own-1].version,3)
   saved.teams[own-1].kills=17
   saved.teams[own-1].round.peak=230
   saved.era.start=saved.tick-rules.duration+1
@@ -189,6 +249,7 @@ try{
   player.lastSeenAt=Date.now()-rules.offlineMs-1
   await writeFile(file,JSON.stringify(expired))
   await start()
+  await refused(4001,{...hello,clientVersion:previousVersion,key},{...hello,key})
   const observer=await connect(null,own)
   const withoutPlayer=await observer.frame()
   assert.equal(withoutPlayer.focus.id,0)

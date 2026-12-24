@@ -41,7 +41,8 @@ export function status(team,tick){
 }
 
 const killsOf=team=>team.round.kills+team.kills
-const byRank=(first,last)=>last.linked-first.linked||last.round.peak-first.round.peak||
+export const scoreOf=team=>team.linked+(team.round.points??0)+30*(team.round.conquests??0)
+const byRank=(first,last)=>scoreOf(last)-scoreOf(first)||last.linked-first.linked||last.round.peak-first.round.peak||
   killsOf(last)-killsOf(first)||first.id-last.id
 
 export function standings(world,owner){
@@ -49,7 +50,8 @@ export function standings(world,owner){
     const {id,name,flag,bot,round,career,life}=team
     const kills=killsOf(team)
     return {id,name,flag,bot,life,status:status(team,world.tick),entered:round.entered,
-      linked:team.linked,peak:round.peak,kills,wins:career.wins,games:career.games+Number(round.entered),
+      linked:team.linked,score:scoreOf(team),points:round.points??0,conquests:round.conquests??0,
+      peak:round.peak,kills,wins:career.wins,games:career.games+Number(round.entered),
       total:career.land+round.peak,best:Math.max(career.best,round.peak),allKills:career.kills+kills}
   })
   const overall=rows.filter(row=>row.games).sort((first,last)=>last.wins-first.wins||
@@ -79,7 +81,8 @@ export function checkVictory(world){
   const winner=era.restart?live[0]:unified?leader:live.sort(byRank)[0]
   const reason=!winner?'同归于尽':era.restart?'征服全境':unified?'一统天下':'限时胜利'
   const result={era:era.number,duration:tick-era.start,winner:winner?.name??null,reason,
-    version:winner?.version??null,peak:winner?.round.peak??0,linked:winner?.linked??0,kills:winner?killsOf(winner):0}
+    version:winner?.version??null,peak:winner?.round.peak??0,linked:winner?.linked??0,kills:winner?killsOf(winner):0,
+    score:winner?scoreOf(winner):0}
   world.results.unshift(result)
   world.results.length=Math.min(world.results.length,50)
   for(const team of world.teams){

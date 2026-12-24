@@ -18,6 +18,7 @@ export function randomHome(world){
     const home=sites[(start+index)%sites.length]
     if(owner[tile(home)]||claims[tile(home)]||minerals.has(tile(home)))continue
     if(active.some(team=>square(home,team.spawn)<72**2))continue
+    if(world.front.points.some(point=>square(home,point)<48**2))continue
     let danger=false
     world.grid.visit(home,55,item=>{if(item.owner)danger=true})
     if(danger||nearby(home,30).some(key=>owner[key]||claims[key]||busy.has(key)))continue

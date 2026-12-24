@@ -3,13 +3,17 @@ import {readFile,writeFile,mkdir,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {WebSocketServer} from 'ws'
 import {World} from './sim/world.js'
+import {frontView} from './sim/front.js'
 import {Strategies,validateProgram,publish} from './sim/program.js'
 import {Projection,send} from './sim/network.js'
 import {login} from './sim/dynasty.js'
 import {standings} from './sim/standings.js'
 import {STEP} from './common.js'
 import {PROTOCOL} from './replication.js'
+import {verifyClient} from './release.js'
 
+const html=await readFile(new URL(process.argv.includes('--local')?'./index.local.html':'./index.html',import.meta.url))
+const clientVersion=verifyClient(html.toString())
 const arena=process.argv.includes('--arena')
 const host=process.env.HOST||'127.0.0.1'
 const port=Number(process.env.PORT||(arena?3001:3000))
@@ -31,32 +35,34 @@ function persist(){
 }
 
 if(!save)await persist()
-const html=await readFile(new URL(process.argv.includes('--local')?'./index.local.html':'./index.html',import.meta.url))
-const sdk=await readFile(new URL('./sdk/team.rs',import.meta.url))
+const sdk=await readFile(new URL('./sdk/strategy.json',import.meta.url))
 const server=createServer((request,response)=>{
   if(request.url==='/health'){
     response.writeHead(200,{'Content-Type':'application/json'})
     response.end(JSON.stringify({tick:world.tick,era:world.era.number,hz:10,players:world.teams.filter(team=>!team.inactive).length,active:world.teams.filter(team=>!team.eliminated).length,
       ai:world.teams.filter(team=>team.bot).length,scripts:world.teams.filter(team=>team.program&&!team.eliminated).length,
       runs:world.teams.reduce((sum,team)=>sum+team.runs,0),connections:sockets.clients.size,
+      protocol:PROTOCOL,clientVersion,strategies:strategies.metrics,front:frontView(world),
       units:world.entities.length-world.buildings.length,buildings:world.buildings.length,...world.stats}))
-  }else if(request.url==='/team.rs'){
-    response.writeHead(200,{'Content-Disposition':'attachment; filename="team.rs"'})
+  }else if(request.url==='/strategy.json'){
+    response.writeHead(200,{'Content-Type':'application/json','Content-Disposition':'attachment; filename="strategy.json"'})
     response.end(sdk)
   }else if(request.url==='/'||request.url==='/index.html'){
     response.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'})
     response.end(html)
   }else response.writeHead(404).end()
 })
-const sockets=new WebSocketServer({server,path:'/live',perMessageDeflate:{serverNoContextTakeover:true,clientNoContextTakeover:true,threshold:1024},maxPayload:1500000})
+const sockets=new WebSocketServer({server,path:'/live',perMessageDeflate:{serverNoContextTakeover:true,clientNoContextTakeover:true,threshold:1024},maxPayload:131072})
 const changes=[]
 function focus(socket,team){
   socket.selected=team
   socket.refresh=true
 }
 async function handle(socket,message){
-  if(message.type==='hello'){
-    if(message.protocol!==PROTOCOL)return socket.close(4001,'reload')
+  if(!socket.projection){
+    if(message.type!=='hello')return socket.close(1008,'hello required')
+    if(message.protocol!==PROTOCOL||message.clientVersion!==clientVersion)return socket.close(4001,'reload')
+    clearTimeout(socket.helloTimer)
     socket.own=world.teams.find(team=>team.key&&team.key===message.key)
     if(socket.own)login(world,socket.own)
     socket.projection=new Projection()
@@ -64,7 +70,7 @@ async function handle(socket,message){
     focus(socket,socket.own??selected)
     return
   }
-  if(!socket.projection)return
+  if(message.type==='hello')return socket.close(1008,'duplicate hello')
   if(message.type==='standings'){
     send(socket,'standings',standings(world,socket.own))
     return
@@ -76,7 +82,7 @@ async function handle(socket,message){
     let candidate
     try{
       if(!message.kind)throw Error('加入前请上传策略文件，旧版页面请刷新后重试')
-      const result=await validateProgram(strategies,world,null,message)
+      const result=validateProgram(strategies,world,null,message)
       candidate=result.candidate
     }catch(error){
       socket.joining=false
@@ -109,15 +115,14 @@ async function handle(socket,message){
   socket.pending=true
   try{
     const undo=message.type==='undo'
-    let candidate
-    if(!undo){
-      const result=await validateProgram(strategies,world,team,message)
-      candidate=result.candidate
-      if(message.type==='preview')return send(socket,'feedback',{text:'本轮计划 '+JSON.stringify(result.actions)})
-    }
+    const previous=team.versions.at(-1)
+    if(undo&&!previous)throw Error('尚无可回滚版本')
+    const result=validateProgram(strategies,world,team,undo?previous:message)
+    if(message.type==='preview')return send(socket,'feedback',{text:'本轮计划 '+JSON.stringify(result.actions)})
     changes.push(()=>{
       try{
-        publish(team,candidate,undo)
+        if(undo&&team.versions.at(-1)!==previous)throw Error('版本已变化，请重新回滚')
+        publish(team,result.candidate,undo)
         socket.refresh=true
         send(socket,'feedback',{published:true,text:(undo?'已回滚':team.eliminated?'已保存，下次入场生效':'策略已生效')+' · v'+team.version})
         persist()
@@ -129,8 +134,11 @@ sockets.on('connection',(socket,request)=>{
   const origin=request.headers.origin
   if(origin&&origin!=='null'&&origin!=='http://'+request.headers.host&&origin!=='https://'+request.headers.host)return socket.close()
   socket.on('error',()=>socket.terminate())
+  socket.helloTimer=setTimeout(()=>socket.close(1008,'hello timeout'),5000)
+  socket.once('close',()=>clearTimeout(socket.helloTimer))
   socket.budget=24
   socket.on('message',(data,binary)=>{
+    if(socket.readyState!==1)return
     if(binary||--socket.budget<0)return socket.close()
     let message
     try{message=JSON.parse(data.toString())}catch{return socket.close()}
@@ -146,7 +154,7 @@ async function cycle(){
   for(const socket of sockets.clients){
     if(socket.readyState===1&&socket.own)socket.own.lastSeenAt=now
   }
-  await world.step(strategies,now)
+  world.step(strategies,now)
   for(const socket of sockets.clients){
     socket.budget=Math.min(24,socket.budget+4)
     if(!socket.projection||socket.readyState!==1)continue
@@ -174,7 +182,6 @@ async function stop(){
   for(const socket of sockets.clients)socket.terminate()
   server.close()
   await persist()
-  await strategies.close()
 }
 process.on('SIGINT',stop)
 process.on('SIGTERM',stop)

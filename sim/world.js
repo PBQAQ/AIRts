@@ -1,3 +1,4 @@
+import {program} from './execute.js'
 import {randomBytes} from 'node:crypto'
 import {STATS,BLUEPRINT,TYPES,generator,square,STOCK} from '../common.js'
 import {tile,terrain,nearby,centers,walk} from '../atlas.js'
@@ -8,12 +9,12 @@ import {validateIdentity} from './players.js'
 import {Domain} from './domain.js'
 import {census,economy,validateSite} from './economy.js'
 import {march,combat} from './combat.js'
+import {resetFront,advanceFront} from './front.js'
 
 export function record(team,message){
   team.log.unshift({ts:Date.now(),message})
   if(team.log.length>12)team.log.pop()
 }
-const byDistance=point=>(first,second)=>square(point,first)-square(point,second)
 const harvesters=['farm','lumber','quarry','depot','fish','watermill']
 const emptyArmy=Object.fromEntries(TYPES.map(kind=>[kind,0]))
 const sameKeys=(first,last)=>first.length===last.length&&first.every((key,index)=>key===last[index])
@@ -27,9 +28,22 @@ export class World {
     this.era=save.era??{number:1,start:0,leader:0}
     this.results=save.results??[]
     this.ruins=save.ruins??[]
-    for(const team of this.teams)initRecord(team)
+    this.plans=[]
+    for(const team of this.teams){
+      initRecord(team)
+      const versions=team.versions??[]
+      const legacy=versions.filter(version=>version.kind!=='rules')
+      if(team.program&&team.program.kind!=='rules')legacy.push(team.program)
+      if(legacy.length)team.legacyPrograms=legacy
+      team.versions=versions.filter(version=>version.kind==='rules')
+      if(team.program?.kind==='rules')team.program=program(team.program)
+      else if(team.program){
+        team.program=null
+        record(team,'旧版策略已停用，请上传 JSON 规则')
+      }
+    }
     this.mines=save.mines??[]
-    this.stats={trained:0,kills:0,built:0,razed:0,ore:0,food:0,...save.stats}
+    this.stats={trained:0,kills:0,starved:0,built:0,razed:0,ore:0,food:0,...save.stats}
     this.revision=0
     this.routes=new Routes()
     this.grid=new Grid()
@@ -38,8 +52,11 @@ export class World {
     this.shots=[]
     this.projectiles=save.projectiles??[]
     this.random=generator(this.seed+this.tick)
+    this.front={points:save.front?.points?.slice(0,2)??[]}
+    this.wear=save.wear??{}
     expirePlayers(this)
     this.reindex()
+    if(this.front.points.length!==2)resetFront(this)
     this.refresh()
   }
   record=record
@@ -52,7 +69,7 @@ export class World {
   serialize(){
     const {tick,seed,next,mines,stats,projectiles,era,results,ruins}=this
     const teams=this.teams.map(({domain,border,siteCache,power,...team})=>team)
-    return {tick,seed,next,teams,mines,stats,projectiles,era,results,ruins}
+    return {tick,seed,next,teams,mines,stats,projectiles,era,results,ruins,front:this.front,wear:this.wear}
   }
   reindex(){
     this.grid.clear()
@@ -141,7 +158,7 @@ export class World {
     team.siteCache={sites,frontier,version,resources,border,mines:this.mines,mineCount:this.mines.length}
     return team.siteCache
   }
-  observation(team,view,kind='js'){
+  observation(team,view){
     const army={...emptyArmy}
     for(const unit of team.units)army[unit.kind]++
     const anchor=team.buildings.find(item=>BLUEPRINT[item.kind].root)??team.units[0]??team.spawn
@@ -152,35 +169,10 @@ export class World {
       exile:Math.max(0,(team.exileUntil??0)-this.tick),memory:{...team.memory},population,sites,frontier,
       food:team.food,wood:team.wood,stone:team.stone,ore:team.ore,coin:team.coin,
       flow:team.flow,hunger:team.hunger,power:team.power,scout:[{x:anchor.x,z:anchor.z}],...view(team,anchor)}
-    const rivals=[],enemies=[]
-    let threats=0
-    for(const other of this.teams){
-      if(other===team||other.eliminated||other.shieldUntil>this.tick)continue
-      const target=other.buildings[0]??other.units[0]
-      if(!target)continue
-      if(kind==='wasm'){
-        rivals.push({id:other.id,distance:Math.round(Math.sqrt(square(anchor,target)))})
-        continue
-      }
-      const fighters=other.units.filter(item=>STATS[item.kind].damage)
-      threats+=fighters.filter(item=>square(item,anchor)<=38**2).length
-      rivals.push({id:other.id,x:target.x,z:target.z,distance:Math.round(Math.sqrt(square(anchor,target))),
-        towers:other.buildings.filter(item=>BLUEPRINT[item.kind].damage).length,hq:target.kind==='hq',army:fighters.length})
-      for(const item of [...other.buildings,...other.units])enemies.push({id:item.id,owner:item.owner,kind:item.kind,x:item.x,z:item.z,hp:item.hp,abandoned:item.abandoned})
-    }
-    if(kind!=='wasm')for(const {id,owner,kind,x,z,hp} of this.ruins)enemies.push({id,owner,kind,x,z,hp,abandoned:true})
-    const mines=this.mines.slice().sort(byDistance(anchor))
-    return {tick:this.tick,id:team.id,spawn:team.spawn,army,units:team.units,buildings:team.buildings,
-      era:this.era.number,life:team.life,exile:Math.max(0,(team.exileUntil??0)-this.tick),
-      shield:Math.max(0,team.shieldUntil-this.tick),maintenance:team.maintenance??0,
-      ...Object.fromEntries(STOCK.map(key=>[key,team[key]])),flow:team.flow,power:team.power,threats,
-      population:{...population,total:team.population},capacity:population.capacity,hunger:team.hunger,debt:team.debt,
-      land:team.area,linked:team.linked,sites,frontier,scout:[{x:anchor.x,z:anchor.z}],
-      mines,rivals:rivals.sort((first,last)=>first.distance-last.distance),enemies,
-      memory:team.memory,trained:team.trained,kills:team.kills,last:team.last}
+    return {sites,frontier}
   }
   validateSite(team,point){return validateSite(this,team,point)}
-  async step(strategies,now=Date.now()){
+  step(strategies,now=Date.now()){
     if(!this.teams.length){
       this.tick++
       this.era.start=this.tick
@@ -196,7 +188,8 @@ export class World {
       if(checkVictory(this))newEra(this)
       return
     }
-    const plans=[],pending=[]
+    advanceFront(this)
+    const plans=this.plans
     let view
     for(const team of this.teams){
       if(team.eliminated||!team.program)continue
@@ -204,9 +197,8 @@ export class World {
       if(command){
         view??=strategies.commanderView(this)
         plans[team.id]=strategies.decideCommander(team,this.observation(team,view),command)
-      }else pending.push(strategies.decide(team,this.observation(team,null,team.program.kind)).then(plan=>{plans[team.id]=plan}))
+      }else plans[team.id]=strategies.decide(team,this.tick)
     }
-    if(pending.length)await Promise.all(pending)
     for(let index=0;index<this.teams.length;index++){
       const team=this.teams[(index+this.tick)%this.teams.length]
       if(team.eliminated||!team.program)continue

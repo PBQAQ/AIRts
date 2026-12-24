@@ -1,5 +1,7 @@
+import {refugeSites} from './dynasty.js'
 import {BLUEPRINT,STATS,TITLES,STOCK,LABELS,LIMIT,CYCLE,square} from '../common.js'
 import {centers,terrain,tile,occupied} from '../atlas.js'
+import {harvestStage} from './domain.js'
 
 const affordable=(team,cost)=>Object.keys(cost).every(key=>team[key]>=cost[key])
 function spend(team,cost){
@@ -25,16 +27,34 @@ function administration(team){
   const roots=team.buildings.filter(item=>!item.left&&BLUEPRINT[item.kind].root)
   const frontier=[]
   let cost=Math.max(0,team.linked-60)/60
+  let defenses=0
   for(const item of team.buildings){
     if(!item.connected||item.left)continue
     if(item.kind==='town')cost+=2
+    if(BLUEPRINT[item.kind].damage||BLUEPRINT[item.kind].barrier||item.kind==='stakes')defenses++
     if(!BLUEPRINT[item.kind].reach||BLUEPRINT[item.kind].root)continue
     const distance=Math.sqrt(Math.min(...roots.map(root=>square(item,root))))
     cost+=Math.max(0,distance-48)/72
     frontier.push({item,distance})
   }
-  team.maintenance=Math.floor(cost)
+  const extra=Math.max(0,defenses-4)
+  team.defenseCost=Math.ceil(extra/3)+Math.floor(extra/12)
+  team.maintenance=Math.floor(cost)+team.defenseCost
   return frontier
+}
+function starve(world,team,deficit,upkeep){
+  team.starved=0
+  if(deficit<=0)return
+  const troops=team.units.filter(unit=>unit.kind!=='worker'&&unit.kind!=='engineer')
+  if(!troops.length)return
+  const losses=Math.ceil(troops.length*deficit/(10*upkeep))
+  troops.sort((first,last)=>first.hp/STATS[first.kind].hp-last.hp/STATS[last.kind].hp)
+  for(const unit of troops.slice(0,losses))unit.hp=0
+  team.units=team.units.filter(unit=>unit.hp)
+  team.population-=losses
+  team.starved=losses
+  world.stats.starved+=losses
+  if(team.hunger===1||team.hunger%12===0)world.record(team,'缺粮 '+deficit+'，饿死 '+losses+' 名士兵')
 }
 function account(world,team){
   const gross={food:0,wood:0,stone:0,ore:0,coin:0}
@@ -45,7 +65,17 @@ function account(world,team){
     const resource=BLUEPRINT[item.kind].resource
     if(resource&&item.staffed&&item.connected&&item.output){
       gross[resource]+=team.hunger>=2?Math.ceil(item.output/2):item.output
+      for(const key of world.domain.sources.get(item)??[]){
+        const count=world.wear[key]??0
+        world.wear[key]=count+1
+        if((count+1)%harvestStage===0)team.siteCache=null
+      }
     }
+  }
+  for(const point of world.front.points){
+    if(point.owner!==team.id||point.contested)continue
+    gross.food+=18
+    gross.ore+=6
   }
   team.harvested+=gross.food
   team.mined+=gross.ore
@@ -54,6 +84,7 @@ function account(world,team){
   team.flow={...gross,food:gross.food-upkeep,coin:income-wages-team.maintenance}
   for(const key of STOCK)team[key]=Math.min(key==='food'?storage:9999,team[key]+team.flow[key])
   team.hunger=team.food<0?team.hunger+1:0
+  starve(world,team,-team.food,upkeep)
   team.debt=team.coin<0
   team.arrears=team.debt&&team.maintenance?team.arrears+1:0
   if(team.arrears>=6&&frontier.length){
@@ -82,10 +113,36 @@ export function validateSite(world,team,point){
   return missing?LABELS[missing]+'不足':''
 }
 
+function chooseSite(world,team,goals){
+  if(team.buildings.length>=256||team.buildings.some(item=>item.left))return
+  const counts=Object.create(null)
+  for(const item of team.buildings)counts[item.kind]=(counts[item.kind]??0)+1
+  for(const {kind,count} of goals){
+    const spec=BLUEPRINT[kind]
+    if((counts[kind]??0)>=count||!affordable(team,spec.cost))continue
+    if(team.exileUntil){
+      if(kind!=='town')continue
+      const site=refugeSites(world,team)[0]
+      if(site)return {kind,x:site.x,z:site.z}
+      return
+    }
+    const {sites,frontier}=world.sites(team)
+    const options=kind==='outpost'?frontier:sites
+    let best,score=-Infinity
+    for(const site of options){
+      const yieldAtSite=site[kind]??0
+      if((spec.resource||kind==='watermill')&&!yieldAtSite)continue
+      const value=yieldAtSite*1e7-square(site,team.spawn)
+      if(value>score){best=site;score=value}
+    }
+    if(best)return {kind,x:best.x,z:best.z}
+  }
+}
 function construct(world,team,plan){
-  if(plan.build){
-    const point={...centers[tile(plan.build)],kind:plan.build.kind}
-    team.last=occupied(plan.build)?validateSite(world,team,point):'不在陆地范围'
+  const build=plan.goals?chooseSite(world,team,plan.goals):plan.build
+  if(build){
+    const point={...centers[tile(build)],kind:build.kind}
+    team.last=occupied(build)?validateSite(world,team,point):'不在陆地范围'
     if(!team.last){
       const spec=BLUEPRINT[point.kind]
       const project={id:world.next++,owner:team.id,...point,hp:spec.hp,left:spec.build,queue:0,ready:0}
@@ -148,7 +205,13 @@ function production(world,team,plan){
 }
 function train(world,team,plan){
   let {free}=census(team)
+  let workers=0
+  if(plan.workers!==undefined){
+    for(const unit of team.units)if(unit.kind==='worker')workers++
+    for(const item of team.buildings)if(item.training==='worker')workers++
+  }
   for(const kind of plan.train??[]){
+    if(kind==='worker'&&workers>=plan.workers)continue
     const spec=STATS[kind]
     if(!free||team.hunger||team.debt||!affordable(team,spec.cost))continue
     const producer=team.buildings.find(item=>!item.left&&item.connected&&!item.queue&&BLUEPRINT[item.kind].trains?.includes(kind))
@@ -157,6 +220,7 @@ function train(world,team,plan){
     free--
     producer.queue=spec.train
     producer.training=kind
+    if(kind==='worker')workers++
   }
   for(const item of team.buildings){
     if(!item.queue||!item.connected||team.hunger||team.debt||(item.offline&&world.tick%2))continue

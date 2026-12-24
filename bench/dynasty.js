@@ -4,7 +4,7 @@ import {advanceLives,deploy,login,nextInLine,newEra} from '../sim/dynasty.js'
 import {rules,standings,checkVictory} from '../sim/standings.js'
 import {eraClock} from '../client/ranks.js'
 import {statistics} from '../sim/network.js'
-import {publish} from '../sim/program.js'
+import {publish,program as compile} from '../sim/program.js'
 import {combat,march} from '../sim/combat.js'
 import {economy} from '../sim/economy.js'
 import {tile,walk} from '../atlas.js'
@@ -14,7 +14,7 @@ const world=new World({seed:717})
 const first=world.join({name:'一方',flag:'青龙'})
 const second=world.join({name:'另一方',flag:'白鹤'},true)
 const {key}=first
-const program={kind:'js',code:'function tick(state){return {}}'}
+const program=compile({kind:'rules',code:'{"version":1,"plans":{"rest":{}},"rules":[],"default":"rest"}'})
 publish(first,program)
 first.memory={old:true}
 const area=first.linked
@@ -154,7 +154,7 @@ restored.tick=restored.era.start+rules.duration-1
 assert.equal(checkVictory(restored),false)
 const expected=restored.teams[standings(restored).current[0]-1]
 const wins=expected.career.wins
-await restored.step({decide:async()=>({})})
+await restored.step({decide:()=>({})})
 assert.equal(restored.era.number,4)
 assert.equal(restored.results[0].winner,expected.name)
 assert.equal(restored.results[0].reason,'限时胜利')
@@ -198,7 +198,7 @@ player.kills=4
 bot.lastSeenAt=0
 const deadline=player.lastSeenAt+24*60*60*1000
 let decisions=0
-const strategies={decide:async()=>{decisions++;return {}}}
+const strategies={decide:()=>{decisions++;return {}}}
 await session.step(strategies,deadline)
 assert.equal(decisions,1)
 assert.ok(!player.eliminated)
