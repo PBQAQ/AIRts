@@ -1,4 +1,4 @@
-import {flagColor,STEP} from '../common.js'
+import {flagColor,STEP} from '../../common.js'
 
 export function eraClock({era,start,tick,leader,victory,leaderName,nations}){
   const seconds=Math.ceil(Math.max(0,leader?victory-tick:tick-start)*STEP/1000)

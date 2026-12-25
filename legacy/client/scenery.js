@@ -1,6 +1,6 @@
 import * as Three from 'three'
-import {terrain,tile} from '../atlas.js'
-import {generator} from '../common.js'
+import {terrain,tile} from '../../atlas.js'
+import {generator} from '../../common.js'
 import {vegetation} from './geometry.js'
 
 export class Scenery {

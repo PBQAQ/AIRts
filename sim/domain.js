@@ -4,7 +4,7 @@ import {friendly} from './nations.js'
 
 export const harvestStage=10*60*1000/(STEP*CYCLE)
 const stages=4
-const remaining=(world,key)=>Math.max(0,stages-Math.floor((world.wear[key]??0)/harvestStage))
+export const remaining=(world,key)=>Math.max(0,stages-Math.floor((world.wear[key]??0)/(world.v4?15:harvestStage)))
 const neighborhoods=new Map()
 function around(point,radius){
   const key=tile(point)

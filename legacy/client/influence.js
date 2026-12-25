@@ -1,6 +1,6 @@
 import * as Three from 'three'
-import {columns,rows} from '../land.js'
-import {terrain,colors,size} from '../atlas.js'
+import {columns,rows} from '../../land.js'
+import {terrain,colors,size} from '../../atlas.js'
 
 const fieldShader=`
 uniform sampler2D provinces;

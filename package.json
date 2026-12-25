@@ -7,13 +7,22 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "start": "node build.js --local && node server.js --local",
+    "start": "node build.js --server && node server.js",
+    "lan": "node build.js --server && node server.js --lan",
     "build": "node build.js",
+    "build:server": "node build.js --server",
+    "build:offline": "node build.js --offline",
+    "battle": "node build.js --server && node server.js --arena",
+    "dev": "node build.js --server && node --watch server.js",
+    "test": "node bench/render.js && node bench/offline.js && node bench/multiplayer.js",
+    "test:render": "node bench/render.js",
+    "test:offline": "node bench/offline.js",
+    "test:server": "node bench/multiplayer.js",
+    "start:legacy": "node legacy/build.js --local && node legacy/server.js --local",
+    "build:legacy": "node legacy/build.js",
+    "test:legacy": "node legacy/build.js && node bench/locomotion.js && node bench/camps.js && node bench/dynasty.js && node bench/nations.js && node bench/front.js && node bench/simulation.js && node bench/strategy-limits.js && node bench/reconnect.js",
     "bench": "node bench/server.js",
     "bench:cpu": "node bench/cpu.js",
-    "test": "node bench/locomotion.js && node bench/camps.js && node bench/dynasty.js && node bench/nations.js && node bench/front.js && node bench/simulation.js && node bench/strategy-limits.js && node bench/reconnect.js",
-    "battle": "node build.js --local && node server.js --local --arena",
-    "dev": "node build.js --local && node --watch server.js --local",
     "bench:strategy": "node bench/strategy-speed.js"
   },
   "devDependencies": {

@@ -3,7 +3,7 @@ import {commanderCode,commanderFor,commanderView} from './commanders.js'
 import {Strategies,publish} from '../sim/program.js'
 import {sanitize} from '../sim/players.js'
 
-export const example={kind:'rules',code:readFileSync(new URL('../sdk/strategy.json',import.meta.url),'utf8')}
+export const example={kind:'rules',code:readFileSync(new URL('../legacy/strategy.json',import.meta.url),'utf8')}
 export class BenchStrategies extends Strategies {
   commander=commanderFor
   commanderView=commanderView

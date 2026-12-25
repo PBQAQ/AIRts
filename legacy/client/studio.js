@@ -1,4 +1,4 @@
-import {STRATEGY_MAX_BYTES} from '../common.js'
+import {STRATEGY_MAX_BYTES} from '../../common.js'
 import {strategyPrompt} from './prompt.js'
 
 export async function readStrategy(file){

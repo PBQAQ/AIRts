@@ -1,6 +1,6 @@
 import * as Three from 'three'
-import {inside,islands,islets,rivers,keyOf} from '../land.js'
-import {terrain} from '../atlas.js'
+import {inside,islands,islets,rivers,keyOf} from '../../land.js'
+import {terrain} from '../../atlas.js'
 
 const cell=2, columns=512, rows=376, stride=columns+1
 const count=stride*(rows+1)

@@ -1,5 +1,4 @@
 import {program} from './execute.js'
-import {randomBytes} from 'node:crypto'
 import {STATS,BLUEPRINT,TYPES,generator,square,STOCK} from '../common.js'
 import {tile,terrain,nearby,centers,walk,isSpawnTarget} from '../atlas.js'
 import {Grid,Routes} from './terrain.js'
@@ -22,9 +21,10 @@ const emptyArmy=Object.fromEntries(TYPES.map(kind=>[kind,0]))
 const sameKeys=(first,last)=>first.length===last.length&&first.every((key,index)=>key===last[index])
 
 export class World {
-  constructor(save={}){
+  constructor(save={},v4=false){
+    this.v4=v4
     this.tick=save.tick??0
-    this.seed=save.seed??randomBytes(4).readUInt32LE()
+    this.seed=save.seed??crypto.getRandomValues(new Uint32Array(1))[0]
     this.next=save.next??1
     this.teams=save.teams??[]
     this.era=save.era??{number:1,start:0,leader:0}
@@ -39,7 +39,7 @@ export class World {
       if(team.program&&team.program.kind!=='rules')legacy.push(team.program)
       if(legacy.length)team.legacyPrograms=legacy
       team.versions=versions.filter(version=>version.kind==='rules')
-      if(team.program?.kind==='rules')team.program=program(team.program)
+      if(team.program?.kind==='rules')team.program=program(team.program,v4)
       else if(team.program){
         team.program=null
         record(team,'旧版策略已停用，请上传 JSON 规则')
@@ -59,7 +59,7 @@ export class World {
     this.wear=save.wear??{}
     this.harvested=new Set(save.harvested)
     restoreNations(this)
-    expirePlayers(this)
+    if(!v4)expirePlayers(this)
     this.reindex()
     if(this.front.points.length!==2)resetFront(this)
     this.refresh()
@@ -104,7 +104,8 @@ export class World {
   join(identity,bot=false){
     const id=this.teams.length+1
     const profile=validateIdentity(identity,this.teams)
-    const team={id,key:bot?null:randomBytes(24).toString('hex'),bot,...profile,
+    const key=bot||(this.v4&&!this.multiplayer)?null:Array.from(crypto.getRandomValues(new Uint8Array(24)),byte=>byte.toString(16).padStart(2,'0')).join('')
+    const team={id,key,bot,...profile,
       log:[],program:null,versions:[],version:0,spawn:{x:512,z:376}}
     initRecord(team,false)
     resetArmy(team,this.tick)

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import {Locomotion} from '../client/locomotion.js'
-import {Scene} from '../client/scene.js'
-import {soldier} from '../client/geometry.js'
-import {joint} from '../client/soldiers.js'
+import {Locomotion} from '../legacy/client/locomotion.js'
+import {Scene} from '../legacy/client/scene.js'
+import {soldier} from '../legacy/client/geometry.js'
+import {joint} from '../legacy/client/soldiers.js'
 
 const unit=(kind='guard')=>({id:1,owner:1,slot:0,kind})
 const coordinates=(east,south=356)=>Uint16Array.of(Math.round(east*32),Math.round(south*32))

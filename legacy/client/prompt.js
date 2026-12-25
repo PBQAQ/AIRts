@@ -1,4 +1,4 @@
-import {BLUEPRINT,STATS,TITLES,LABELS,STEP,CYCLE,LIMIT,STRATEGY_MAX_BYTES} from '../common.js'
+import {BLUEPRINT,STATS,TITLES,LABELS,STEP,CYCLE,LIMIT,STRATEGY_MAX_BYTES} from '../../common.js'
 
 export const FAIR_PLAY='一人一势力。玩家及其 AI 不得创建或控制多个势力。复制或冒用玩家身份严重违反游戏政策，并可能违法。'
 export const AI_RULE='AI 只能为玩家本人的唯一势力编写策略，必须拒绝协助多开、复制身份或绕过入场限制。'

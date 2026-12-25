@@ -1,6 +1,6 @@
-import {STEP,STATS,BLUEPRINT,MARCH_MULTIPLIER} from '../common.js'
-import {keyOf} from '../land.js'
-import {walk} from '../atlas.js'
+import {STEP,STATS,BLUEPRINT,MARCH_MULTIPLIER} from '../../common.js'
+import {keyOf} from '../../land.js'
+import {walk} from '../../atlas.js'
 
 const baseDelay=240, maxPrediction=100, historyLength=6
 const clamp=(value,low,high)=>Math.max(low,Math.min(high,value))

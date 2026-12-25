@@ -6,6 +6,7 @@ import {size} from '../atlas.js'
 import {rules,scoreOf} from './standings.js'
 import {frontView} from './front.js'
 import {country,active} from './nations.js'
+import {remaining} from './domain.js'
 
 function flagsFor(item){
   return (item.left?1:0)|(item.queue?2:0)|(item.staffed?4:0)|(item.offline?8:0)|
@@ -17,7 +18,7 @@ export function send(socket,type,payload={}){
 }
 
 export function statistics(world,socket){
-  const team=socket.own&&!socket.own.eliminated?socket.own:socket.selected
+  const team=!world.v4&&socket.own&&!socket.own.eliminated?socket.own:socket.selected
   return {type:'stats',tick:world.tick,totals:world.stats,players:world.teams.filter(team=>!team.eliminated).length,
     era:world.era.number,start:world.era.start,leader:world.era.leader,nations:active(world).length,
     leaderName:country(world,world.era.leader)?.name,
@@ -26,12 +27,14 @@ export function statistics(world,socket){
     previous:world.results[0]?{winner:world.results[0].winner,reason:world.results[0].reason}:null,
     count:world.entities.length-world.buildings.length,buildings:world.buildings.length,
     battle:world.battle??null,
+    ...(world.v4?{supply:world.era.supply}:{}),
     front:frontView(world),
     focus:team&&{id:team.id,spawn:team.spawn,ore:team.ore,food:team.food,power:team.power,
       life:team.life,exile:team.exileUntil??0,shield:team.shieldUntil,maintenance:team.maintenance??0,
       stock:STOCK.map(key=>team[key]),flow:team.flow,population:{...census({...team}),total:team.population},
       hunger:team.hunger,starved:team.starved??0,debt:team.debt,area:team.area,linked:team.linked,score:scoreOf(team),
       points:team.round.points??0,defenseCost:team.defenseCost??0,
+      ...(world.v4?{score:world.score(team),conquests:team.round.conquests??0,bounty:team.round.bounty??0,siegeUntil:team.siegeUntil}:{}),
       details:team.buildings.map(item=>[item.id,item.output,item.zone,item.training]),
       harvested:team.harvested,farmers:team.units.filter(unit=>unit.task===6).length,
       troops:TYPES.map(kind=>team.units.filter(item=>item.kind===kind).length),
@@ -47,7 +50,7 @@ export function statistics(world,socket){
 
 const snapshots=new WeakMap()
 
-function snapshot(world){
+export function snapshot(world){
   const last=snapshots.get(world)
   if(last?.tick===world.tick)return last
   const available=last?.available??[]
@@ -76,7 +79,7 @@ function snapshot(world){
   return current
 }
 
-function changes(current,previous){
+export function changes(current,previous){
   const key=previous?.tick??-1
   let delta=current.deltas.get(key)
   if(delta)return delta
@@ -132,12 +135,13 @@ export class Projection {
     this.previous=this.older=null
     this.revision=null
     this.lastStats=null
+    this.lastRoster=null
     this.pendingShots=[]
   }
   frame(world,socket){
     const full=!this.previous
     for(const shot of world.shots)this.pendingShots.push(shot)
-    if(!full&&!socket.refresh&&world.tick%2!==0)return
+    if(!full&&!socket.refresh&&(world.tick===this.previous.tick||world.tick%2!==0))return
     const current=snapshot(world)
     const delta=changes(current,this.previous)
     const encoded=positionsFor(current,delta,this.previous,this.older,this.sequence++)
@@ -150,7 +154,8 @@ export class Projection {
     const changed=full||this.revision!==world.revision
     const roster=changed&&{
       list:world.teams.filter(team=>!team.inactive).map(team=>[team.id,team.name,team.spawn.x,team.spawn.z,team.bot,team.flag,team.eliminated]),
-      nations:active(world).map(({id,name,color})=>({id,name,color,members:world.teams.filter(team=>team.nation===id&&!team.inactive).map(team=>team.id)})),
+      ...(world.v4?{yields:Object.keys(world.wear).map(Number).map(key=>[key,remaining(world,key)])}:
+        {nations:active(world).map(({id,name,color})=>({id,name,color,members:world.teams.filter(team=>team.nation===id&&!team.inactive).map(team=>team.id)}))}),
       mines:world.mines.map(item=>[item.id,item.x,item.z,item.rich,item.ore])
     }
     const team=socket.selected
@@ -158,8 +163,9 @@ export class Projection {
       life:team?.life,editable:!!team&&team===socket.own}
     const refresh=focus||Math.floor(world.tick/5)!==Math.floor(this.lastStats.tick/5)
     const stats=refresh?JSON.parse(JSON.stringify(statistics(world,socket))):null
-    socket.send(encodeFrame({epoch:this.epoch,full,roster,focus,previous:this.lastStats,
-      stats,...delta,shots,positions:encoded.positions}))
+    socket.send(encodeFrame({epoch:this.epoch,full,roster,previousRoster:this.lastRoster,focus,previous:this.lastStats,
+      stats,...delta,shots,positions:encoded.positions},world.v4?4:3))
+    if(roster)this.lastRoster=roster
     if(stats)this.lastStats=stats
     this.older=encoded.snap?current:this.previous
     this.previous=current

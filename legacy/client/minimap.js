@@ -1,5 +1,5 @@
-import {columns} from '../land.js'
-import {terrain} from '../atlas.js'
+import {columns} from '../../land.js'
+import {terrain} from '../../atlas.js'
 import {Chart,drawIslands} from './chart.js'
 
 export class Minimap {

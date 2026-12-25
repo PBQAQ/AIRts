@@ -4,7 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
     && npm cache clean --force \
     && mkdir -m 700 /data && chown node:node /data
-COPY server.js atlas.js codec.js common.js land.js replication.js release.js index.html ./
+COPY server.js atlas.js codec.js common.js land.js replication.js release.js index.server.html ./
 COPY sim/*.js ./sim/
 COPY sdk/strategy.json ./sdk/
 USER node

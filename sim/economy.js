@@ -86,7 +86,10 @@ function account(world,team){
         const count=world.wear[key]??0
         world.wear[key]=count+1
         world.harvested.add(key)
-        if((count+1)%harvestStage===0)team.siteCache=null
+        if((count+1)%(world.v4?15:harvestStage)===0){
+          team.siteCache=null
+          if(world.v4)world.revision++
+        }
       }
     }
   }
@@ -123,7 +126,7 @@ export function validateSite(world,team,point){
   if(!spec?.cost||!occupied(point)||terrain[tile(point)]==='bridge')return '地形不可建设'
   if(!team.units.some(unit=>['worker','engineer'].includes(unit.kind)))return '没有施工人员'
   if(team.buildings.length>=256)return '已达建筑安全上限'
-  if(team.buildings.some(item=>item.left))return '工地尚未完工'
+  if(team.buildings.filter(item=>item.left).length>=(world.v4?3:1))return '工地尚未完工'
   if(!world.domain.legal(team,point))return '需要连通领土，只有哨站可向相邻中立地扩张'
   if(world.buildings.some(item=>tile(item)===tile(point))||world.mines.some(mine=>tile(mine)===tile(point)))return '地块已占用'
   if((spec.resource||point.kind==='watermill')&&!world.domain.yieldAt(world,team,point))return '没有可利用的资源地块'
@@ -132,7 +135,7 @@ export function validateSite(world,team,point){
 }
 
 function chooseSite(world,team,goals){
-  if(team.buildings.length>=256||team.buildings.some(item=>item.left))return
+  if(team.buildings.length>=256||!world.v4&&team.buildings.some(item=>item.left))return
   const counts=Object.create(null)
   for(const item of team.buildings)counts[item.kind]=(counts[item.kind]??0)+1
   for(const {kind,count} of goals){
@@ -150,14 +153,42 @@ function chooseSite(world,team,goals){
     for(const site of options){
       const yieldAtSite=site[kind]??0
       if((spec.resource||kind==='watermill')&&!yieldAtSite)continue
-      const value=yieldAtSite*1e7-square(site,team.spawn)
+      const outward=world.v4&&(kind==='town'||kind==='outpost')
+      const value=yieldAtSite*1e7+(outward?1:-1)*square(site,team.spawn)
       if(value>score){best=site;score=value}
     }
     if(best)return {kind,x:best.x,z:best.z}
   }
 }
+function expansion(world,team,plan){
+  const fixed=plan.goals??[]
+  const build=chooseSite(world,team,fixed)
+  if(build||!plan.expand?.length)return build
+  const counts=new Map()
+  for(const item of team.buildings)counts.set(item.kind,(counts.get(item.kind)??0)+1)
+  for(const {kind} of fixed)counts.set(kind,Math.max(0,(counts.get(kind)??0)-1))
+  const goals=[]
+  for(const kind of plan.expand){
+    if(!goals.some(goal=>goal.kind===kind))goals.push({kind,count:Infinity})
+  }
+  const rank=({kind})=>{
+    const slots=plan.expand.flatMap((entry,index)=>entry===kind?[index]:[])
+    const total=counts.get(kind)??0
+    return Math.floor(total/slots.length)*plan.expand.length+slots[total%slots.length]
+  }
+  goals.sort((first,last)=>rank(first)-rank(last))
+  return chooseSite(world,team,goals)
+}
 function construct(world,team,plan){
-  const build=plan.goals?chooseSite(world,team,plan.goals):plan.build
+  const pending=team.buildings.filter(item=>item.left)
+  const slots=world.v4&&plan.expand?.length?3:1
+  let build
+  if(pending.length<slots){
+    if(world.v4){
+      const builders=team.units.filter(unit=>unit.kind==='worker'||unit.kind==='engineer').length
+      if(pending.length<Math.max(1,builders-1))build=expansion(world,team,plan)
+    }else build=plan.goals?chooseSite(world,team,plan.goals):plan.build
+  }
   if(build){
     const point={...centers[tile(build)],kind:build.kind}
     team.last=occupied(build)?validateSite(world,team,point):'不在陆地范围'
@@ -166,20 +197,22 @@ function construct(world,team,plan){
       const project={id:world.next++,owner:team.id,...point,hp:spec.hp,left:spec.build,queue:0,ready:0}
       spend(team,spec.cost)
       team.buildings.push(project)
+      pending.push(project)
       world.buildings.push(project)
       world.occupiedSites?.add(tile(project))
       team.siteCache=null
     }
   }
-  const site=team.buildings.find(item=>item.left)
-  if(!site)return
+  for(const site of pending)constructSite(world,team,site)
+}
+function constructSite(world,team,site){
   if(!world.domain.legal(team,site)){
     site.stalled=(site.stalled??0)+1
     if(site.stalled>=50){site.hp=0;world.record(team,'失去施工地，撤销工地')}
     return
   }
   site.stalled=0
-  const crew=team.units.filter(unit=>['worker','engineer'].includes(unit.kind))
+  const crew=team.units.filter(unit=>unit.task!==3&&['worker','engineer'].includes(unit.kind))
   const builder=crew.find(unit=>unit.id===site.builder)??crew.sort((first,last)=>square(site,first)-square(site,last))[0]
   if(!builder)return
   site.builder=builder.id
@@ -200,6 +233,8 @@ function production(world,team,plan){
   const available=new Set(workers)
   let farms=plan.farm??Infinity
   const needs=team.buildings.filter(item=>!item.left&&item.connected&&item.output&&BLUEPRINT[item.kind].resource)
+  if(world.v4&&(team.hunger||team.food<48))needs.sort((first,last)=>
+    Number(BLUEPRINT[last.kind].resource==='food')-Number(BLUEPRINT[first.kind].resource==='food'))
   for(const item of team.buildings)if(item.staffed)item.staffed=false
   if(plan.jobs){
     const order=new Map(plan.jobs.map((id,index)=>[id,index]))
@@ -225,13 +260,17 @@ function production(world,team,plan){
 function train(world,team,plan){
   let {free}=census(team)
   let workers=0
-  if(plan.workers!==undefined){
+  if(world.v4||plan.workers!==undefined){
     for(const unit of team.units)if(unit.kind==='worker')workers++
     for(const item of team.buildings)if(item.training==='worker')workers++
   }
+  const jobs=world.v4?team.buildings.filter(item=>item.connected&&item.output&&BLUEPRINT[item.kind].resource).length:0
+  const workerLimit=world.v4?Math.min(plan.workers??LIMIT,jobs+3):plan.workers
   for(const kind of plan.train??[]){
-    if(kind==='worker'&&workers>=plan.workers)continue
+    if(kind==='worker'&&workers>=workerLimit)continue
     const spec=STATS[kind]
+    if(world.v4&&kind!=='worker'&&plan.expand?.length&&
+      (team.wood-(spec.cost.wood??0)<16||team.coin-spec.cost.coin<team.maintenance+8))continue
     if(!free||team.hunger||team.debt||!affordable(team,spec.cost))continue
     const producer=team.buildings.find(item=>!item.left&&item.connected&&!item.queue&&BLUEPRINT[item.kind].trains?.includes(kind))
     if(!producer)continue
@@ -243,7 +282,8 @@ function train(world,team,plan){
   }
   for(const item of team.buildings){
     if(!item.queue||!item.connected||team.hunger||team.debt||(item.offline&&world.tick%2))continue
-    if(--item.queue===0){
+    item.queue=Math.max(0,item.queue-(world.order==='draft'&&item.training!=='worker'?2:1))
+    if(!item.queue){
       world.recruit(team,item.training,item)
       world.stats.trained++
       team.trained++

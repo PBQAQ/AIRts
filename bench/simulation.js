@@ -3,7 +3,7 @@ import {World} from '../sim/world.js'
 import {program,publish} from '../sim/program.js'
 import {BenchStrategies,seedWorld,example} from './roster.js'
 import {Projection} from '../sim/network.js'
-import {FrameReader} from '../replication.js'
+import {FrameReader} from '../legacy/replication.js'
 
 const world=new World({seed:731})
 const strategies=new BenchStrategies()

@@ -76,7 +76,8 @@ export function march(world,team,plan){
   const home=team.buildings.find(item=>BLUEPRINT[item.kind].root)??team.buildings[0]??team.spawn
   const danger=nearest(world,{...home,owner:team.id,kind:'hq'},28,other=>STATS[other.kind]?.damage)
   const objective=enemy&&enemy!==team?((plan.priority&&(
-    enemy.buildings.find(item=>item.kind===plan.priority)??enemy.units.find(item=>item.kind===plan.priority)
+    enemy.buildings.find(item=>item.kind===plan.priority)??enemy.units.find(item=>item.kind===plan.priority)??
+    (world.v4&&plan.priority==='hq'?enemy.buildings.find(item=>item.kind==='town'&&!item.left):null)
   ))??enemy.buildings[0]??enemy.units[0]):null
   let dispatched=0
   for(const unit of team.units){
@@ -102,6 +103,7 @@ export function march(world,team,plan){
       dest=occupied(offset)?offset:anchor
     }
     let speed=spec.speed/10
+    if(world.order==='march'&&square(unit,dest)>32**2)speed*=1.75
     if(unit.kind==='rider')world.grid.visit(unit,6,item=>{if(item.kind==='stakes'&&!item.left&&!friendly(world,team.id,item.owner))speed*=.2},team.id)
     if(square(unit,dest)>(goal?(spec.range-.35)**2:1)&&unit.windup==null)world.routes.move(unit,dest,speed)
     if(!unit.windup){
@@ -147,6 +149,10 @@ export function combat(world){
       damage+=Math.min(4,stationed)*4
     }
     if(world.teams[item.owner-1].debt)damage*=.6
+    if(world.v4&&STATS[item.kind]&&BLUEPRINT[target.kind]){
+      const siege=world.teams[item.owner-1].siegeUntil>world.tick?1.5:0
+      damage*=1+siege+(world.order==='siege'?2:world.order?0.5:0)
+    }
     world.battle={x:target.x,z:target.z}
     world.shots.push([item.id,target.id])
     if(ranged(item)){
@@ -170,16 +176,18 @@ export function combat(world){
     if(BLUEPRINT[victim.kind]){
       world.dirty=true
       world.stats.razed++
+      if(!victim.left)world.onBuildingDestroyed?.(victim)
       world.record(loser,TITLES[victim.kind]+' 被 '+winner.name+' 摧毁')
       world.record(winner,'摧毁 '+loser.name+' 的'+TITLES[victim.kind])
     }else{
       world.stats.kills++
       winner.kills++
+      if(world.v4)world.rewardKill(winner,victim)
       const host=world.teams[world.domain.claims[tile(victim)]-1]
       if(host&&host!==winner&&host.nation===winner.nation)winner.round.defenses=(winner.round.defenses??0)+1
       loser.population=Math.max(0,loser.population-1)
     }
-    loser.lastHitBy=winner.id
+    if(!world.v4||BLUEPRINT[victim.kind]?.root&&!victim.left)loser.lastHitBy=winner.id
   }
   let casualties=false
   for(const team of world.teams){

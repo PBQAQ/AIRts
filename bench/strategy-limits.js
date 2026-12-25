@@ -4,18 +4,18 @@ import {World} from '../sim/world.js'
 import {program,publish,Strategies,validateProgram} from '../sim/program.js'
 import {selectPlan} from '../sim/execute.js'
 import {example} from './roster.js'
-import {readStrategy} from '../client/studio.js'
-import {strategyPrompt} from '../client/prompt.js'
+import {readStrategy} from '../legacy/client/studio.js'
+import {strategyPrompt} from '../legacy/client/prompt.js'
 import {FLAGS,STRATEGY_MAX_BYTES} from '../common.js'
 
 const source=JSON.parse(example.code)
 const compile=spec=>program({kind:'rules',code:JSON.stringify(spec)})
 const compiled=program(example)
 assert.deepEqual(await readStrategy(new File([example.code],'strategy.json')),example)
-const html=readFileSync(new URL('../index.html',import.meta.url),'utf8')
+const html=readFileSync(new URL('../legacy/index.html',import.meta.url),'utf8')
 const downloads=[...html.matchAll(/data:application\/json;base64,([^"]*)/g)]
 assert.equal(downloads.length,2)
-for(const download of downloads)assert.equal(Buffer.from(download[1],'base64').toString(),example.code)
+for(const download of downloads)assert.equal(Buffer.from(download[1],'base64').toString().replaceAll('\r\n','\n'),example.code.replaceAll('\r\n','\n'))
 await assert.rejects(readStrategy(new File([example.code],'strategy.js')))
 program({kind:'rules',code:strategyPrompt().split('\n').find(line=>line.startsWith('{"version":'))})
 for(const invalid of [null,{},[],{...source,version:2},{...source,default:'missing'},

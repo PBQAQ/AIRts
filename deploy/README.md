@@ -1,4 +1,6 @@
-# 山河争衡部署与运维
+# 山河争衡 v4 多人服务器部署与运维
+
+根目录的 `index.html` 为独立离线版。多人部署使用 `index.server.html`，服务端提供同源 `/live` 和 `/index.html`。首次升级请保留 v3 存档 `realms.json`，v4 单独创建 `realms-v4.json`。
 
 [在线客户端](https://airts.seannashome.top/) · [下载单文件](https://airts.seannashome.top/AIRts.html) · [健康检查](https://airts.seannashome.top/health)
 
@@ -6,10 +8,10 @@
 
 浏览器通过 HTTPS 和 WSS 访问西安 Nginx。Nginx 转到本机 `127.0.0.1:18101`，经 FRP 加密隧道到 NAS 的 `127.0.0.1:8791`，再由 Docker 转发到 `server:3000`。公网入口使用现有域名证书和 443 端口，80 端口重定向到 HTTPS。两个中转端口均只绑定回环地址。
 
-- `index.html` 是固定连接 `wss://airts.seannashome.top/live` 的发布包。JS、渲染资源和 JSON 策略示例已内嵌。`/AIRts.html` 让浏览器直接下载相同文件。
+- `index.server.html` 使用当前页面主机的 `/live`，自动选择 WS 或 WSS。该文件需要从部署的服务端打开。
 - 玩家身份保存在浏览器本地。网页与下载文件的存储空间通常分开，换浏览器、移动文件或清理站点数据后可能无法找回原身份。
 - 线上是开放战局。访问者可以观战，上传有效的 JSON 规则后即可入场。服务端在发布时编译规则，实战直接查表。部署未增加邀请码或账户系统。
-- `airts-server-1` 使用非 root 用户、只读根文件系统和独立卷 `airts_world`。存档位于 `/data/realms.json`。首次上线时新建空卷，未导入本地数据。测试阵容和指挥官仅用于 `bench/`。
+- `airts-server-1` 使用非 root 用户、只读根文件系统和独立卷 `airts_world`。存档位于 `/data/realms-v4.json`。首次上线时新建空卷，未导入本地数据。首位玩家加入后补齐电脑势力。
 - 空世界继续发送观战帧，首名玩家入场时开始计算纪元时间。重启和常规更新保留正式服进度。存档包含玩家身份和策略，应限制备份访问权限。
 
 ## 发布和更新
@@ -18,9 +20,9 @@
 
 ```sh
 npm ci
-npm run build
+npm run build:server
 npm test
-tar -czf /tmp/airts-release.tar.gz Dockerfile .dockerignore compose.yml package.json package-lock.json index.html server.js atlas.js codec.js common.js land.js replication.js release.js sim/*.js sdk/strategy.json
+tar -czf /tmp/airts-release.tar.gz Dockerfile .dockerignore compose.yml package.json package-lock.json index.server.html server.js atlas.js codec.js common.js land.js replication.js release.js sim/*.js sdk/strategy.json
 ```
 
 通过已有的 NAS 管理通道传输发布包。将其解压到 AIRts 发布目录，始终使用 Compose 项目名 `airts`。首次部署前检查 `docker volume ls`，如果已有同名卷，先确认它的归属。更新前保存上一个发布包并备份正式卷。镜像仅安装生产依赖。
@@ -33,7 +35,7 @@ curl -fsS http://127.0.0.1:8791/health
 docker compose logs --tail 50 server
 ```
 
-每次发布或回滚要一起替换服务端和同批构建的 `index.html`，无需手填客户端版本。服务启动后核对 `/health` 中的 `protocol` 和 `clientVersion`，后者应等于下载文件开头的 `data-client-version`。页面内容变化后，已打开的旧网页需要刷新，旧下载版需要重新下载并在原路径替换。
+每次发布或回滚要一起替换服务端和同批构建的 `index.server.html`，无需手填客户端版本。服务启动后核对 `/health` 中的 `protocol` 和 `clientVersion`，后者应等于下载文件开头的 `data-client-version`。页面内容变化后，已打开的旧网页需要刷新，旧下载版需要重新下载并在原路径替换。
 
 ### 首次接入 FRP
 
@@ -41,7 +43,7 @@ docker compose logs --tail 50 server
 2. 在 NAS `/root/frp/frpc.toml` 末尾追加一次 [代理片段](frpc-airts.toml)。沿用原有认证和 TLS，执行 `/root/frp/frpc verify -c /root/frp/frpc.toml`。
 3. 两端校验通过后依次重启 `frps` 和 `frpc`。共享代理会短暂重连，复核原代理及 AIRts 均恢复。西安本机访问 `http://127.0.0.1:18101/health` 应返回 JSON。
 4. 将 [公网配置](airts.conf) 安装到西安 `/etc/nginx/conf.d/airts.conf`。检查证书路径与域名，执行 `nginx -t && systemctl reload nginx`。常规游戏更新不需要重启 FRP。
-5. 比较下载文件和 `index.html` 的 SHA-256。分别通过本地文件和网页打开，确认收到战场快照、后续帧，能打开加入对话框。正式服只做观战测试，入局验收使用临时世界。
+5. 浏览器访问部署的网页，确认收到战场快照、后续帧，能打开加入对话框。入局验收使用临时世界。
 
 ## NAS 首页与只读监控
 

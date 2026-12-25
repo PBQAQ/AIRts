@@ -1,5 +1,5 @@
-import {centers,terrain,colors,isSpawnTarget,spawnRadius} from '../atlas.js'
-import {columns,rows,step,keyOf} from '../land.js'
+import {centers,terrain,colors,isSpawnTarget,spawnRadius} from '../../atlas.js'
+import {columns,rows,step,keyOf} from '../../land.js'
 import {drawIslands} from './chart.js'
 
 function label(key){

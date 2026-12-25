@@ -6,9 +6,9 @@ import {rules} from '../sim/standings.js'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import WebSocket from 'ws'
-import {PROTOCOL,FrameReader} from '../replication.js'
-import {stampClient,verifyClient} from '../release.js'
-import {Scene} from '../client/scene.js'
+import {PROTOCOL,FrameReader} from '../legacy/replication.js'
+import {stampClient,verifyClient} from '../legacy/release.js'
+import {Scene} from '../legacy/client/scene.js'
 import {tile,centers,spawnRadius} from '../atlas.js'
 import {square} from '../common.js'
 
@@ -16,7 +16,7 @@ const dir=await mkdtemp(join(tmpdir(),'pinewatch-test-'))
 let server,address,clientVersion
 const clients=new Set()
 async function start(){
-  server=spawn(process.execPath,['server.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'0',WORLD_DIR:dir},stdio:['ignore','pipe','inherit']})
+  server=spawn(process.execPath,['legacy/server.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'0',WORLD_DIR:dir},stdio:['ignore','pipe','inherit','ipc']})
   const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(10000)})
   address=line.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0]
   const html=await (await fetch(address)).text()
@@ -29,7 +29,7 @@ async function stop(){
   clients.clear()
   if(server?.exitCode===null){
     const done=once(server,'exit',{signal:AbortSignal.timeout(10000)})
-    server.kill('SIGTERM')
+    server.disconnect()
     await done
   }
 }

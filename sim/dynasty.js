@@ -23,7 +23,7 @@ export function resetArmy(team,tick){
 export function deploy(world,team,destination=team.nation){
   if(team.inactive||!team.eliminated)return false
   const returning=team.round.entered
-  const nation=returning?country(world,destination):arrival(world,team)
+  const nation=world.v4?null:returning?country(world,destination):arrival(world,team)
   const anchors=nation?cores(world,nation.id,true):[]
   if(returning&&(!nation||nation.fallen||!anchors.length))return false
   if(nation&&!returning&&!anchors.length)anchors.push(...members(world,nation.id).map(other=>other.spawn))
@@ -35,6 +35,10 @@ export function deploy(world,team,destination=team.nation){
   if(!returning||destination!==team.nation)enlist(world,team,nation??found(world,team))
   Object.assign(team,{spawn:home,food:72,wood:105,stone:16,ore:8,coin:65,population:10,
     eliminated:false,shieldUntil:world.tick+rules.shield})
+  if(world.v4){
+    country(world,team.nation).name=team.name
+    Object.assign(team,{wood:150,stone:20,coin:110,shieldUntil:world.tick+300,siegeUntil:0})
+  }
   team.round.entered=true
   team.life++
   const hq={id:world.next++,owner:team.id,kind:'hq',...home,hp:BLUEPRINT.hq.hp,left:0,queue:0,ready:0}

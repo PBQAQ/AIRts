@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import {BenchStrategies,seedWorld} from './roster.js'
 import {World} from '../sim/world.js'
 import {Projection,statistics} from '../sim/network.js'
-import {FrameReader} from '../replication.js'
+import {FrameReader} from '../legacy/replication.js'
 import {Baseline} from './baseline.js'
-import {Scene} from '../client/scene.js'
-import {Influence} from '../client/influence.js'
+import {Scene} from '../legacy/client/scene.js'
+import {Influence} from '../legacy/client/influence.js'
 import {STEP} from '../common.js'
 
 const world=new World({seed:731})

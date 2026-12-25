@@ -2,29 +2,26 @@ import {createServer} from 'node:http'
 import {readFile,writeFile,mkdir,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {WebSocketServer} from 'ws'
-import {World} from './sim/world.js'
+import {Match} from './sim/match.js'
 import {frontView} from './sim/front.js'
 import {Strategies,validateProgram,publish} from './sim/program.js'
 import {Projection,send} from './sim/network.js'
-import {login} from './sim/dynasty.js'
 import {validateSpawnPreference} from './sim/players.js'
-import {standings} from './sim/standings.js'
-import {courtView,politics} from './sim/diplomacy.js'
 import {STEP} from './common.js'
 import {PROTOCOL} from './replication.js'
 import {verifyClient} from './release.js'
 
-const html=await readFile(new URL(process.argv.includes('--local')?'./index.local.html':'./index.html',import.meta.url))
+const html=await readFile(new URL('./index.server.html',import.meta.url))
 const clientVersion=verifyClient(html.toString())
 const arena=process.argv.includes('--arena')
-const host=process.env.HOST||'127.0.0.1'
+const host=process.env.HOST||(process.argv.includes('--lan')?'0.0.0.0':'127.0.0.1')
 const port=Number(process.env.PORT||(arena?3001:3000))
 const dir=process.env.WORLD_DIR||(arena?'data/arena':'data')
 await mkdir(dir,{recursive:true})
-const file=join(dir,'realms.json')
+const file=join(dir,'realms-v4.json')
 let save
 try{save=JSON.parse(await readFile(file,'utf8'))}catch(error){if(error.code!=='ENOENT')throw error}
-const world=new World(save)
+let world=new Match(save,null,true)
 const strategies=new Strategies()
 let writing=Promise.resolve()
 function persist(){
@@ -41,15 +38,15 @@ const sdk=await readFile(new URL('./sdk/strategy.json',import.meta.url))
 const server=createServer((request,response)=>{
   if(request.url==='/health'){
     response.writeHead(200,{'Content-Type':'application/json'})
-    response.end(JSON.stringify({tick:world.tick,era:world.era.number,hz:10,players:world.teams.filter(team=>!team.inactive).length,active:world.teams.filter(team=>!team.eliminated).length,
+    response.end(JSON.stringify({tick:world.tick,era:world.era.number,hz:10,players:world.teams.filter(team=>!team.inactive).length,active:world.teams.filter(team=>!team.eliminated).length,humans:world.teams.filter(team=>!team.bot).length,
       ai:world.teams.filter(team=>team.bot).length,scripts:world.teams.filter(team=>team.program&&!team.eliminated).length,
       runs:world.teams.reduce((sum,team)=>sum+team.runs,0),connections:sockets.clients.size,
-      protocol:PROTOCOL,clientVersion,strategies:strategies.metrics,front:frontView(world),
+      protocol:PROTOCOL,clientVersion,strategies:{...strategies.metrics,completed:world.teams.reduce((total,team)=>total+team.runs,0)},front:frontView(world),
       units:world.entities.length-world.buildings.length,buildings:world.buildings.length,...world.stats}))
   }else if(request.url==='/strategy.json'){
     response.writeHead(200,{'Content-Type':'application/json','Content-Disposition':'attachment; filename="strategy.json"'})
     response.end(sdk)
-  }else if(request.url==='/'||request.url==='/index.html'){
+  }else if(request.url==='/'||request.url==='/index.html'||request.url==='/AIRts.html'){
     response.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'})
     response.end(html)
   }else response.writeHead(404).end()
@@ -66,51 +63,25 @@ async function handle(socket,message){
     if(message.protocol!==PROTOCOL||message.clientVersion!==clientVersion)return socket.close(4001,'reload')
     clearTimeout(socket.helloTimer)
     socket.own=world.teams.find(team=>team.key&&team.key===message.key)
-    if(socket.own)login(world,socket.own)
+    if(socket.own)socket.own.lastSeenAt=Date.now()
     socket.projection=new Projection()
     const selected=Number.isInteger(message.focus)?world.teams[message.focus-1]:null
     focus(socket,socket.own??selected)
     return
   }
   if(message.type==='hello')return socket.close(1008,'duplicate hello')
-  if(message.type==='court'){
-    send(socket,'court',courtView(world,socket.own))
-    return
-  }
-  if(message.type==='politics'){
-    const team=socket.own
-    try{
-      if(!team||team.id!==message.id||team.inactive||world.era.number!==message.era)throw Error('请刷新列国状态')
-      if(!Number.isSafeInteger(message.target)||message.target<0)throw Error('请选择有效目标')
-      politics(world,team,message.action,message.target)
-      socket.refresh=true
-      send(socket,'court',{...courtView(world,team),result:'指令已生效'})
-      persist()
-    }catch(error){send(socket,'court',{...courtView(world,team),result:error.message})}
-    return
-  }
   if(message.type==='standings'){
-    send(socket,'standings',standings(world,socket.own))
+    send(socket,'standings',world.rankings(socket.own))
     return
   }
   if(message.type==='join'){
     if(socket.joining)return
     if(socket.own)return focus(socket,socket.own)
     socket.joining=true
-    let candidate
-    try{
-      if(!message.kind)throw Error('加入前请上传策略文件，旧版页面请刷新后重试')
-      const result=validateProgram(strategies,world,null,message)
-      candidate=result.candidate
-    }catch(error){
-      socket.joining=false
-      return send(socket,'joinError',{text:error.message})
-    }
     changes.push(()=>{
       try{
         if(socket.readyState!==1||socket.own)return
-        socket.own=world.join(message)
-        publish(socket.own,candidate)
+        socket.own=world.enter(message)
         send(socket,'welcome',{own:socket.own.id,key:socket.own.key})
         focus(socket,socket.own)
         persist()
@@ -121,7 +92,6 @@ async function handle(socket,message){
   }
   if(message.type==='resync')return socket.projection.reset()
   if(message.type==='select'){
-    if(socket.own&&!socket.own.eliminated)return focus(socket,socket.own)
     if(message.id===0)return focus(socket,null)
     if(Number.isInteger(message.id)&&world.teams[message.id-1])focus(socket,world.teams[message.id-1])
     return
@@ -152,6 +122,7 @@ async function handle(socket,message){
     if(message.type==='preview')return send(socket,'feedback',{text:'本轮计划 '+JSON.stringify(result.actions)})
     changes.push(()=>{
       try{
+        if(socket.own!==team)return
         if(undo&&team.versions.at(-1)!==previous)throw Error('版本已变化，请重新回滚')
         publish(team,result.candidate,undo)
         socket.refresh=true
@@ -163,7 +134,7 @@ async function handle(socket,message){
 }
 sockets.on('connection',(socket,request)=>{
   const origin=request.headers.origin
-  if(origin&&origin!=='null'&&origin!=='http://'+request.headers.host&&origin!=='https://'+request.headers.host)return socket.close()
+  if(origin&&origin!=='http://'+request.headers.host&&origin!=='https://'+request.headers.host)return socket.close()
   socket.on('error',()=>socket.terminate())
   socket.helloTimer=setTimeout(()=>socket.close(1008,'hello timeout'),5000)
   socket.once('close',()=>clearTimeout(socket.helloTimer))
@@ -180,21 +151,27 @@ sockets.on('connection',(socket,request)=>{
 let deadline=performance.now(),stopping=false,timer,active
 async function cycle(){
   for(const change of changes.splice(0))change()
-  const previous=world.revision
   const now=Date.now()
   for(const socket of sockets.clients){
     if(socket.readyState===1&&socket.own)socket.own.lastSeenAt=now
   }
-  world.step(strategies,now)
+  if(world.step()){
+    world=new Match({},world,true)
+    for(const socket of sockets.clients){
+      if(!socket.projection)continue
+      socket.own=world.teams.find(team=>team.key&&team.key===socket.own?.key)
+      focus(socket,socket.own??null)
+      socket.projection.reset()
+    }
+    persist()
+  }
   for(const socket of sockets.clients){
     socket.budget=Math.min(24,socket.budget+4)
     if(!socket.projection||socket.readyState!==1)continue
     if(socket.bufferedAmount>262144){socket.close(1013,'overloaded');continue}
-    if(socket.selected?.inactive)focus(socket,null)
-    if(socket.own&&!socket.own.eliminated&&socket.selected!==socket.own)focus(socket,socket.own)
     socket.projection.frame(world,socket)
   }
-  if(previous!==world.revision||(world.teams.length&&world.tick%50===0))persist()
+  if(world.teams.length&&world.tick%50===0)persist()
 }
 function schedule(){
   if(stopping)return
@@ -216,7 +193,8 @@ async function stop(){
 }
 process.on('SIGINT',stop)
 process.on('SIGTERM',stop)
+process.on('disconnect',stop)
 server.listen(port,host,()=>{
-  console.log('山河争衡  http://'+host+':'+server.address().port+'  ·  10 Hz')
+  console.log('山河争衡 v4 联机  http://'+host+':'+server.address().port+'  ·  10 Hz')
   schedule()
 })

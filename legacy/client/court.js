@@ -1,4 +1,4 @@
-import {STEP} from '../common.js'
+import {STEP} from '../../common.js'
 
 const names={ally:'结盟',merge:'合并',break:'解盟',independent:'独立',defect:'叛变',restore:'复国',follow:'响应起兵'}
 function line(parent,tag,label){

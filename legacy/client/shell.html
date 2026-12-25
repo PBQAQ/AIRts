@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN" data-client-version="">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>山河争衡 · 全局策略战场</title>
+<meta name="description" content="山河争衡 · 玩家与 AI 必读。{{FAIR_PLAY}}{{AI_RULE}}对战目标是{{STRATEGY_GOAL}}">
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#244f55;color:#f7f2d9;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;--gold:#efce87;--edge:1px solid #ecd19847;font-variant-numeric:tabular-nums}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#shade{position:fixed;inset:0;background:radial-gradient(ellipse at center,transparent 54%,#081e234d 100%);pointer-events:none}
+button,input,select,textarea{font:inherit;color:inherit}button,.button,select{padding:8px 13px;background:#243f3e;border:var(--edge);border-radius:6px;cursor:pointer}button:hover,.button:hover,select:hover{background:#365650}
+button.primary{background:linear-gradient(#ffdb91,#dea958);color:#32210f;font-weight:650}button.primary:hover{filter:brightness(1.12)}
+button:disabled{cursor:default;opacity:.45}a{color:var(--gold)}[hidden]{display:none!important}small{font-size:12px;color:#bdccc3}
+.panel{background:linear-gradient(120deg,#14292bf7,#102021f5);border-radius:10px;border:var(--edge);box-shadow:0 5px 18px #07181040}
+h1,h2,p{margin:0}h1{font:700 22px/1.35 Georgia,"Songti SC",serif;letter-spacing:.16em}h2{font-size:16px;letter-spacing:.07em;color:var(--gold)}
+.row,header,.brand,#stats,#actions{display:flex;align-items:center;gap:10px}header{position:fixed;left:20px;right:20px;top:18px;justify-content:space-between;pointer-events:none}header>*{pointer-events:auto}
+.brand{padding:10px 18px 10px 13px}.brand svg{width:42px}
+#stats{padding:10px 4px;gap:0}#stats div{padding:0 18px;border-right:var(--edge)}#stats div:last-child{border:none}
+#stats b{display:block;font:600 19px/1.2 system-ui;color:#ffedc3}
+#actions{padding:6px;gap:6px}select{max-width:155px}
+#tools{position:fixed;top:112px;right:20px;display:grid;padding:5px;gap:4px}#tools button{border:none;background:transparent}#tools button:hover{background:#37524b}
+#guide,#info,#inspect,#notice{position:fixed;bottom:36px;padding:15px 18px}
+#guide,#info{left:20px}#guide{max-width:300px}#guide small{display:block;margin-top:6px}
+#info{width:314px}#info .row,#studio .row{justify-content:space-between}
+#info p,#studio p{margin:10px 0;color:#dadfd1;font-size:13px}
+#log{margin-top:11px;padding-top:9px;border-top:var(--edge);font-size:12px;color:#bfd1c2}
+#inspect{right:20px;min-width:182px;max-width:280px}#telemetry{position:fixed;left:22px;bottom:10px;color:#f0f3de;text-shadow:0 1px 4px #122;font:12px monospace}
+#notice{left:50%;transform:translateX(-50%);bottom:45px;max-width:92%;z-index:4}
+#studio{position:fixed;top:0;right:0;width:min(475px,100%);height:100%;padding:24px;overflow:auto;overscroll-behavior:contain}
+#studio .row{gap:8px;flex-wrap:wrap}
+#studio h2{font-size:21px}
+#studio h3{margin:0;color:#fbe7b8;font:700 17px "Songti SC","SimSun",serif}
+#studio h3 span{display:inline-block;margin-right:10px;border:1px solid #e99568;border-radius:2px;width:24px;text-align:center;font:600 14px/22px Georgia,serif;background:#983927;color:#fff3d6}
+#studio section,#studio details{border-top:var(--edge);margin-top:18px;padding-top:18px}
+#studio code{color:#a5dfcd}
+#studio #feedback{color:#ffda8e;overflow-wrap:anywhere;white-space:pre-wrap;max-height:24vh;overflow:auto}
+#studio #feedback:empty{display:none}
+#guideCopy{width:100%;margin-top:12px;color:var(--gold)}
+.fairPlay{color:#ffda8e;font-size:13px;line-height:1.5;margin-top:8px}
+.goal{display:block;color:#f7f2d9;font-weight:600;margin-bottom:4px}
+#guide .fairPlay,#info .fairPlay{font-size:12px}
+#request{width:100%;padding:9px 11px;background:#0e1f1e;border:var(--edge);border-radius:3px;margin-bottom:9px}
+#request::placeholder{color:#aabbb4}
+#copyPrompt{width:100%;color:var(--gold);font-weight:600}
+#chooseFile{width:100%;display:grid;justify-items:center;gap:6px;margin:14px 0 12px;padding:20px 12px;background:#10201f;border:1px dashed #c2a674;color:#ffdf9f;overflow-wrap:anywhere}
+#chooseFile:hover,#chooseFile.dragging{background:#284640;border-color:#ffda8e}
+#chooseFile.ready{border:1px solid #79b796;color:#a5dfcd;padding:14px}
+#chooseFile strong{max-width:100%;min-width:0}
+#chooseFile svg{width:25px;stroke:currentColor;stroke-width:1.5;fill:none}
+#commands button{flex:1}
+#studio #current{margin:3px 0;color:#a5dfcd}
+#studio #versions{margin-top:14px}
+#studio details summary{font-size:13px}
+#copyHelp,#update{width:min(460px,94vw);color:inherit;padding:20px}
+#copyHelp::backdrop,#update::backdrop{background:#091b1db0}
+#updateHint{margin:12px 0 18px}
+#promptText{width:100%;height:40vh;display:block;margin:14px 0;background:#10201f;border:var(--edge);padding:10px}
+@media(max-width:1050px){#stats div{padding:0 10px}#actions button{padding:8px}.brand svg{display:none}select{max-width:120px}}
+@media(max-width:870px){header{flex-wrap:wrap;top:9px;left:10px;right:10px;gap:6px}#stats{order:3;padding:6px 1px}#stats b{font-size:15px}#stats div{padding:0 10px}#tools{right:9px;top:144px}#tools button{padding:7px}#guide,#info{left:10px;bottom:31px}h1{font-size:17px}.brand{padding:6px 9px}#inspect{right:10px;bottom:32px}}
+@media(max-width:580px){#actions{padding:3px;gap:4px}#actions button,select{font-size:12px;padding:7px}#actions select{max-width:98px}#stats div{padding:0 8px}#stats small{font-size:11px}#info{padding:9px 12px;width:calc(100% - 20px)}#info p{margin:4px 0}#log{display:none}#inspect{bottom:202px;padding:8px 12px}#tools{top:183px}#telemetry{left:12px}#studio{padding:13px}#guide{padding:10px 12px}}
+#tools button[aria-pressed=true]{background:#35605b;color:#ffdf9f}
+#identity{color:#f6f1de;padding:24px;width:min(458px,95vw);border:var(--edge);max-height:94vh;overflow:auto}
+#identity::backdrop{background:#091b1db0;backdrop-filter:blur(3px)}
+#identity h2{font-size:21px;letter-spacing:.12em}
+#identity p{color:#bed1c6;margin:10px 0 19px;font-size:13px}
+#joinForm{margin:0;padding:0;border:0;min-width:0}
+#storageHint,#storageWarning{display:block;color:#ffc38b;margin:6px 0}
+#nickname{display:block;background:#0d2022;border:var(--edge);width:100%;padding:10px 12px;border-radius:6px;margin:6px 0 14px}
+#patterns{margin:0 0 13px;padding:0;border:none}
+#flags{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:7px}
+#flags label{display:flex;align-items:center;flex-direction:column;background:#0e2223;border:1px solid #77999542;border-radius:7px;padding:7px 3px;cursor:pointer;font-size:12px;position:relative}
+#flags input{position:absolute;opacity:0;left:30%;top:40%}
+#flags label:has(input:checked){border-color:var(--gold);background:#40513f;color:var(--gold)}
+#flags label:has(input:focus-visible){outline:2px solid var(--gold)}
+#flags b{background:var(--tint);color:#13312d;clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%);height:37px;width:32px;text-align:center;line-height:31px;font-size:18px;font-family:serif;margin-bottom:3px}
+#identity .row{justify-content:flex-end}
+#joinUpload{display:block;position:relative;margin:6px 0;color:#ffdf9f;text-align:center;padding:10px;background:#0d2022;border:1px dashed #c2a674;border-radius:4px;overflow-wrap:anywhere}
+#joinUpload:focus-within,#joinUpload:hover{background:#284640;border-color:#ffda8e}
+#joinUpload:has(input:valid){color:#a5dfcd;border:1px solid #79b796}
+#joinFile{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#joinCopy{color:var(--gold);font-size:12px;padding:3px 7px}
+#identity .strategyRow{justify-content:space-between;flex-wrap:wrap;gap:4px}
+.spawnRow{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
+.spawnRow button,#randomSpawn{color:var(--gold);padding:5px 10px;font-size:13px}
+#mySpawn{font-size:13px;margin-bottom:0}
+#spawnPicker{color:inherit;width:min(520px,95vw);padding:18px;max-height:94dvh;overflow:auto}
+#spawnPicker::backdrop{background:#091b1dc9}
+#spawnPicker .row{justify-content:space-between;flex-wrap:wrap}
+#spawnPicker p{font-size:13px;color:#c6d6c9;margin:8px 0}
+#spawnMap{position:static;display:block;width:min(100%,78dvh);height:auto;cursor:crosshair;touch-action:manipulation;outline:var(--edge);margin:12px auto}
+#spawnMap:focus-visible{outline:2px solid var(--gold)}
+#spawnSelection{color:#ffda8e}
+#spawnPicker .buttons{justify-content:flex-end;margin-top:12px;border-top:var(--edge);padding-top:12px}
+#formError{color:#ffc38b;min-height:23px;font-size:13px;overflow-wrap:anywhere}
+@media(max-height:920px),(max-width:580px){
+  #identity{padding:16px}
+  #identity p{margin:6px 0 10px}
+  #nickname{padding:6px 10px;margin:4px 0 9px}
+  #flags{gap:4px}
+  #flags label{flex-direction:row;justify-content:center;gap:4px;padding:6px 1px}
+  #flags b{height:24px;width:20px;line-height:21px;font-size:13px;margin:0}
+}
+#execution{display:block;color:#96dcc4;margin:5px 0}
+#telemetry{background:#102422dd;border:var(--edge);border-radius:5px;padding:5px 8px;bottom:6px;max-width:95vw}
+#guide,#info,#inspect{bottom:42px}
+#guide{max-width:280px}
+@media(max-width:580px){#telemetry{font-size:10px;padding:4px;left:8px}#guide,#info{bottom:45px}#inspect{bottom:238px}#info .row{flex-wrap:wrap}}
+.panel{border-radius:4px;border:1px solid #d7bb81a3;background:linear-gradient(110deg,#162624f5,#182628ed),#253832;box-shadow:inset 0 0 0 3px #161e1b,inset 0 0 0 4px #ad935f5e,0 4px 13px #14231b55}
+.brand svg{color:#fff2c9;background:#b43823;border:2px solid #c4452a;box-shadow:0 0 0 1px #eb9673;transform:rotate(-4deg)}
+h1,h2,#stats b,.primary,#tools button{font-family:"Songti SC","STSong","SimSun",serif;font-weight:700}
+button,.button,select{border-radius:3px}
+button.primary{background:#b3402d;color:#fff2ca;border-color:#fcaa78;box-shadow:inset 0 0 0 2px #9b3426}
+#tools button[aria-pressed=true]{background:#98402d;color:#ffe4b4}
+#tools{padding:7px}
+#actions{padding:8px}
+#guide h2:before{content:"◆";font-size:11px;color:#e97554;margin-right:9px}
+#info .row h2{overflow-wrap:anywhere}
+#edit{flex-shrink:0}
+@media(max-width:580px){#actions{padding:5px}#tools{padding:4px}}
+#info{width:min(365px,calc(100vw - 20px));max-height:calc(100dvh - 168px);overflow:auto}
+#stock{display:grid;grid-template-columns:repeat(5,1fr);margin:12px 0;border-block:var(--edge);padding:9px 0}
+#stock div{display:grid;text-align:center;border-right:var(--edge)}#stock div:last-child{border:none}
+#stock b{font-size:16px;color:#fbe7b8}#stock span{font-size:11px;color:#8adbc0}#stock .loss,#alert{color:#f99a78}
+#info small{display:block}#domain{color:#e9c994}#info details{font-size:12px;margin:7px 0}summary{cursor:pointer;color:#c6d6c9}
+#legend{position:fixed;top:107px;left:20px;padding:11px 14px;max-width:238px;pointer-events:none;font-size:12px}
+#legend i{width:10px;height:10px;display:inline-block;border:1px solid #ffffff44;margin-right:4px}
+#legend div{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:5px}
+@media(max-width:870px){#legend{top:147px;left:10px}#info{max-height:48dvh}}
+@media(max-width:580px){#legend{top:174px;padding:6px 10px;max-width:210px}#info{max-height:38dvh}#inspect{bottom:calc(38dvh + 51px)}#stock{padding:3px 0;margin:4px 0}#tools{top:170px}}
+#minimap{position:fixed;inset:auto 20px 42px auto;width:clamp(162px,17vw,238px);height:auto;cursor:crosshair;touch-action:none;outline:3px solid #172522}
+#minimap:not([hidden])~#inspect{bottom:calc(59px + clamp(119px,12.5vw,175px));pointer-events:none}
+#seaBoundary{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:#ffe6a6;stroke-width:2}
+#southSea{position:fixed;inset:auto 20px 42px auto;width:clamp(126px,min(14vw,21vh),178px);height:auto;pointer-events:none}
+#southSea:not([hidden])~#inspect{bottom:calc(56px + clamp(158px,min(17.5vw,26.25vh),223px));pointer-events:none}
+@media(max-aspect-ratio:3/2),(max-height:620px){
+  #southSea{width:clamp(96px,15vh,160px);right:10px;bottom:36px}
+}
+@media(max-height:540px) and (orientation:landscape){
+  #southSea{right:100px;bottom:10px;width:min(11vw,23vh)}
+}
+@media(max-width:650px) and (orientation:portrait){
+  #southSea{width:min(30vw,17vh);bottom:45px}
+  #southSea:not([hidden])~:is(#guide,#info){max-width:calc(100vw - min(30vw,17vh) - 30px);max-height:calc(50dvh - 33vw - 49px);overflow:auto}
+  #southSea:not([hidden])~#guide{max-height:max(208px,calc(50dvh - 33vw - 49px))}
+  #southSea:not([hidden])~#guide small:last-child{display:none}
+  #southSea:not([hidden])~#inspect{bottom:auto;top:194px}
+}
+@media(max-width:650px) and (orientation:portrait) and (max-height:900px){
+  #southSea:not([hidden])~#guide small{display:none}
+  #guideCopy{margin-top:6px}
+}
+@media(max-width:390px) and (orientation:portrait){
+  .brand{padding:5px}
+  #actions{padding:3px;gap:2px}
+  #actions button,#actions select{padding:6px 4px}
+  #actions select{max-width:80px}
+}
+@media(max-width:870px){
+  #minimap{width:135px;right:10px}
+}
+@media(max-width:650px) and (orientation:portrait){
+  #tools{top:142px;left:10px;right:auto;display:flex;padding:4px;gap:2px}
+  #tools button{min-width:34px;padding:6px}
+  #legend{top:198px}
+  #minimap{width:112px;top:198px;bottom:auto}
+  #minimap:not([hidden])~#inspect{bottom:calc(38dvh + 51px)}
+}
+@media(max-height:540px){
+  #minimap{display:none}
+  #minimap:not([hidden])~#inspect{bottom:42px}
+}
+#tools #ranks{color:#ffe1a3;background:#624429;border:1px solid #bc945b}
+#tools #ranks:hover{background:#88562c}
+#career{color:inherit;width:min(735px,96vw);padding:21px 24px;max-height:94dvh;overflow:auto}
+#career::backdrop{background:#091b1db0;backdrop-filter:blur(3px)}
+#career .row{justify-content:space-between}
+#career h2{font-size:22px;color:#ffdfa3}
+#eraClock{margin-top:4px;display:block}
+#status{white-space:nowrap;font-variant-numeric:tabular-nums}
+#status.ending{color:#ffcb77;font-weight:700}
+#rankTabs{display:flex;gap:4px;border-bottom:var(--edge);margin:16px 0 12px}
+#rankTabs button{border:none;border-radius:0;background:none;color:#b2c6be;padding:8px 14px;border-bottom:2px solid transparent}
+#rankTabs button[aria-pressed=true]{color:#ffdb93;border-color:#e7bc69;background:#ebc37011}
+#rankScroll{max-height:51dvh;overflow:auto;overscroll-behavior:contain}
+#career table{width:100%;border-spacing:0;font-size:14px;text-align:right}
+#career td,#career th{padding:8px 10px;white-space:nowrap;border-bottom:1px solid #baceac19}
+#career th{position:sticky;top:0;background:#293c37;color:#c0d4ca;font-size:12px;z-index:1}
+#career tr>:nth-child(2){text-align:left}
+#career tr.mine{background:#47746166;color:#a7f5d4}
+#career tr.medal td:first-child{color:#ffd68a;font-weight:700}
+#career .aiLabel{font-size:10px;letter-spacing:.04em;margin-left:6px;color:#acc7be}
+#career i{display:inline-block;margin-right:8px;width:10px;height:14px;clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%)}
+#career .hint{color:#c6d3c8;font-size:12px;margin-top:12px}
+#rankSummary{color:#ffdc97;font-size:13px;margin-bottom:9px}
+#rankEmpty{text-align:center;padding:30px 0;color:#c6d3c8}
+#lifeStatus{padding-top:7px;margin-top:8px;border-top:var(--edge);color:#ffda8d;font-size:13px}
+@media(max-width:600px){
+  #career{padding:14px 11px}
+  #rankTabs button{padding:7px 5px;flex:1;font-size:13px;white-space:nowrap}
+  #career td,#career th{padding:7px 5px;font-size:12px}
+  #career td:nth-child(2){max-width:105px;white-space:normal;overflow-wrap:anywhere}
+  #career i{margin-right:4px;width:8px;height:11px}
+  #career .aiLabel{font-size:9px;margin-left:2px}
+  #tools #ranks{padding-inline:5px}
+}
+#objectives button{position:fixed;top:0;left:0;padding:3px 7px;font-size:12px;white-space:nowrap;color:#ffe5a6;background:#142823e8;border:1px solid #eac981;border-radius:4px;box-shadow:0 2px 6px #0006}
+#objectives button:after{content:"◆";position:absolute;left:50%;bottom:-16px;transform:translateX(-50%);color:#ffd584;text-shadow:0 1px 3px black}
+#stores{position:fixed;top:91px;left:20px;font-size:13px;color:#ffde99;background:#172924ed}
+@media(max-width:870px){#stores{top:196px;left:10px;font-size:11px;padding:6px}#objectives button{font-size:10px;padding:2px 4px}}
+#objectives.compact button{font-size:0;padding:2px 5px}
+#objectives.compact button:before{content:attr(data-short);font-size:12px}
+#objectives.compact button:after{font-size:10px}
+#tools #nations{color:#a9ebd1;background:#234b43}
+#court{color:inherit;width:min(720px,95vw);max-height:90dvh;padding:20px;overflow:auto}
+#court::backdrop{background:#05191bc4;backdrop-filter:blur(3px)}
+#court .row{justify-content:space-between}
+#court h2{font-size:22px}
+#court article{padding:12px 15px;border:var(--edge);border-left:4px solid var(--nation);border-radius:6px;background:#1c3636}
+#court h3{margin:0 0 4px;color:var(--nation);font:700 19px "Songti SC",serif}
+#countries{display:grid;gap:10px;margin:12px 0}
+#court button{padding:5px 10px;font-size:13px}
+#orders,.courtRow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.courtRow span{margin-right:auto;overflow-wrap:anywhere}
+#court summary{cursor:pointer;color:#dbcead}
+#court details,#annals{font-size:13px;color:#c1d5c9;margin-top:8px}
+#annals{padding-left:1.3em}
+#courtResult{color:#f6cc81;margin-top:6px}
+#rankBody .annal{white-space:normal;text-align:left;color:#c3d7c9;font-weight:400}
+#rankBody summary{cursor:pointer;color:#efce87}
+@media(max-width:600px){#court{padding:13px}#court article{padding:10px}#court button{padding:5px 7px}}
+</style>
+<canvas id="field"></canvas><div id="shade"></div>
+<svg id="seaBoundary" aria-hidden="true"><path id="dashes"/></svg>
+<canvas id="southSea" hidden class="panel" width="480" height="600" aria-label="南海诸岛附图，东沙群岛、西沙群岛、中沙群岛、南沙群岛"></canvas>
+<div id="objectives" aria-label="战略据点"><button hidden></button><button hidden></button></div>
+<button hidden id="stores" title="点击切换西仓和东仓">查看粮仓</button>
+<header>
+<div class="panel brand"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><rect x="2" y="2" width="44" height="44"/><path d="M10 11v11h27V11M24 7v15M12 29q5 3-1 11m10-13q6 4 1 13m10-13q6 4 1 13"/></svg><div><h1>山河争衡</h1><small id="status">正在连接</small></div></div>
+<div class="panel" id="stats"><div><small>存活势力</small><b>—</b></div><div><small>部队与工人</small><b>—</b></div><div><small>建筑</small><b>—</b></div><div><small>累计训练</small><b>—</b></div><div><small>战损</small><b>—</b></div></div>
+<nav class="panel" id="actions"><select id="players" aria-label="定位玩家"><option value="0">全图观战</option></select><button id="battle">交战处</button><button id="join" class="primary">加入战局</button></nav>
+</header>
+<nav id="tools" class="panel"><button id="nations" aria-haspopup="dialog">列国</button><button id="ranks">排行榜</button><button id="all">全图</button><button id="influence" aria-pressed="true" title="实际控制区，斜线表示断供">领土</button><button id="resources" aria-pressed="false">资源</button><button id="more" aria-label="放大">＋</button><button id="less" aria-label="缩小">−</button></nav>
+<dialog class="panel" id="court" aria-labelledby="courtTitle">
+<div class="row"><div><h2 id="courtTitle">列国议事</h2><small id="courtEra"></small></div><button id="courtClose">关闭</button></div>
+<div id="orders"></div><p id="courtResult" role="status"></p>
+<details><summary>议事、起兵与重生规则</summary>
+<p>各自保留兵城。同国互通补给，盟国停战 5 分钟。结盟、合并需两国各自过半数支持，解盟只需本国过半数。新提案替换上次投票。</p>
+<p>解除保护后，拥有 30 格连通领土和完工满 120 秒的城镇中心即可称王或起兵。称王要本人表态并获过半数拥立。独立时至少留一位同伴在原国。叛变或起兵公告 30 秒，转国后效忠 180 秒。</p>
+<p>本国安全据点附近有空地就能重生。重生大本营不提供据点，可另建城镇中心。亡国后可投奔，统一倒计时开始前转国未满 60 秒或倒计时期间加入者不计胜场。</p>
+<p>开启 AI 外交后才会执行策略里的外交计划。保护期内主动进攻会提前解除保护。</p></details>
+<div id="countries"></div><h2>纪元大事记</h2><ul id="annals"></ul>
+</dialog>
+<dialog class="panel" id="career" aria-labelledby="rankTitle">
+<div class="row"><div><h2 id="rankTitle">山河争衡 · 排行榜</h2><small id="eraClock"></small></div><button id="rankClose">关闭</button></div>
+<nav id="rankTabs" aria-label="榜单切换"><button data-view="all" aria-pressed="true">跨局总榜</button><button data-view="current">本局排名</button><button data-view="results">历届纪元</button><button data-view="history">我的历代</button></nav>
+<div id="rankSummary"></div>
+<div id="rankScroll"><table><thead id="rankHead"></thead><tbody id="rankBody"></tbody></table><p id="rankEmpty">载入中…</p></div>
+<p class="hint" id="rankHint"></p>
+</dialog>
+<section id="legend" class="panel" hidden><h2>资源分布</h2><div id="swatches"></div><small>斜线为断供区 · 悬停查看地块</small></section>
+<canvas id="minimap" class="panel" width="512" height="376" hidden aria-label="领土小地图" title="点击或拖动定位 · 白框表示视野"></canvas>
+<section id="guide" class="panel"><h2>神州战场</h2>
+<div class="fairPlay" id="guideRule"><strong class="goal">{{STRATEGY_GOAL}}</strong>{{FAIR_PLAY}}</div>
+<small>悬停查看地块信息，点击领土放大。深浅双线标出国界，斜纹表示断供。</small><small>地图始终朝北。滚轮缩放，左键平移，放大后可点击小地图定位。</small><button id="guideCopy" aria-live="polite" aria-describedby="guideRule">复制 AI 提示词</button><small>发给 AI 生成策略文件，加入战局时上传。</small></section>
+<section id="info" class="panel" hidden><div class="row"><h2 id="name"></h2><button id="edit" class="primary" hidden>上传策略</button></div>
+<div id="lifeStatus"></div>
+<div class="spawnRow" id="mySpawn" hidden><label for="editSpawn">出生地偏好</label><button id="editSpawn" aria-haspopup="dialog"></button></div>
+<small id="storageWarning" role="status" hidden>浏览器未能保存玩家身份。刷新或关闭本页后将无法恢复当前势力。</small>
+<div id="stock" title="库存与上个五秒周期净产量"></div><small id="domain"></small><small id="people"></small><small id="alert"></small>
+<p id="army"></p><details><summary>建筑与生产</summary><p id="buildings"></p></details><small id="production"></small><small id="execution"></small><div id="log"></div>
+<div class="fairPlay"><strong class="goal">{{STRATEGY_GOAL}}</strong>{{FAIR_PLAY}}</div></section>
+<section id="inspect" class="panel" hidden><h2 id="object"></h2><small id="description"></small></section>
+<div id="telemetry"></div><div id="notice" hidden class="panel" role="status"></div>
+<dialog id="update" class="panel" aria-labelledby="updateTitle" aria-describedby="updateHint">
+<h2 id="updateTitle">请更新战场客户端</h2>
+<p id="updateHint"></p>
+<button id="updateAction" class="primary"></button>
+</dialog>
+<dialog id="identity" class="panel" aria-labelledby="identityTitle" aria-describedby="joinRule">
+<fieldset id="joinForm" aria-labelledby="identityTitle">
+<h2 id="identityTitle">立旗出征</h2>
+<div class="fairPlay" id="joinRule"><strong class="goal">{{STRATEGY_GOAL}}</strong>{{FAIR_PLAY}}已有势力请用原浏览器和原地址重连。</div>
+<p>优先加入弱国，起兵保护 45 秒。阵亡后在本国安全据点附近重生，亡国后可在「列国」投奔。只剩一国持续 60 秒后换局。连续离线超过 24 小时将退出战局。</p>
+<small id="storageHint" hidden>浏览器限制了本地存储，刷新后可能无法恢复玩家身份。</small>
+<label for="nickname">玩家昵称</label>
+<input id="nickname" required maxlength="12" placeholder="输入 1–12 个字" autocomplete="off">
+<fieldset id="patterns"><legend>选择旗帜</legend><div id="flags"></div></fieldset>
+<div class="spawnRow"><label for="joinSpawn">出生地偏好</label><button id="joinSpawn" type="button" aria-haspopup="dialog">全图随机 · 选点</button></div>
+<div class="row strategyRow"><label for="joinFile">开局策略文件（必选）</label><button id="joinCopy" type="button" aria-live="polite" aria-describedby="joinRule">复制 AI 提示词</button></div>
+<label id="joinUpload"><span id="joinFileName">选择文件或拖到这里</span><input id="joinFile" type="file" accept=".json" aria-describedby="joinLimits" required></label>
+<small id="joinLimits">.json ≤ 16 KiB　·　最多 64 条规则</small><a href="data:application/json;base64,SDK_BASE64" download="strategy.json">下载开局示例</a>
+<div id="formError" role="alert"></div>
+<div class="row"><button id="cancel" type="button">继续观战</button><button class="primary" id="enter" type="button" disabled>上传并加入</button></div>
+</fieldset></dialog>
+<dialog id="spawnPicker" class="panel" aria-labelledby="spawnTitle" aria-describedby="spawnHint">
+<h2 id="spawnTitle">出生地偏好</h2>
+<p id="spawnHint">点击陆地或用方向键选点。优先在圈内随机出生，无安全空地时就近分配。</p>
+<canvas id="spawnMap" width="512" height="376" tabindex="0" aria-label="选点地图，上北下南，方向键移动标记"></canvas>
+<div class="row"><span id="spawnSelection" role="status"></span><button id="randomSpawn">全图随机</button></div>
+<p id="spawnWhen"></p>
+<div class="row buttons"><button id="cancelSpawn">取消</button><button class="primary" id="saveSpawn">确定</button></div>
+</dialog>
+<aside id="studio" hidden class="panel" aria-labelledby="title">
+<div class="row"><h2 id="title">上传策略</h2><button id="close">关闭</button></div>
+<p>策略文件仅供你的势力运行，其他玩家和观众无法查看。</p>
+<section>
+<h3><span>1</span>让 AI 写策略</h3>
+<div class="fairPlay" id="studioRule"><strong class="goal">{{STRATEGY_GOAL}}</strong>{{FAIR_PLAY}}{{AI_RULE}}</div>
+<p>复制提示词发给 AI，和它聊聊打法，保存它生成的 <code>strategy.json</code>。已有文件可直接上传。</p>
+<input id="request" aria-label="打法偏好（选填）" maxlength="200" placeholder="打法偏好（选填），如先发展粮木，再用骑兵突袭">
+<button id="copyPrompt" aria-live="polite" aria-describedby="studioRule">复制 AI 提示词</button>
+</section>
+<section>
+<h3><span>2</span>上传策略文件</h3>
+<input id="file" type="file" accept=".json" hidden>
+<button id="chooseFile">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>
+<strong id="fileName">选择文件或拖到这里</strong><small id="fileSize">.json ≤ 16 KiB　·　最多 64 条规则</small>
+</button>
+<div id="commands" class="row"><button id="try" disabled>演练一轮</button><button id="publish" class="primary" disabled>上传并发布</button></div>
+<p id="feedback" role="status"></p>
+<p>演练会显示当前局面命中的计划。发布后每 100 毫秒按顺序匹配规则，采用首个符合条件的计划。</p>
+<div class="row" id="versions"><small id="current"></small><button id="undo" disabled>回滚上一版</button></div>
+</section>
+<details><summary>策略接口与建筑、兵种费用</summary>
+<p>在 <code>thresholds</code> 设置资源、单位数和时间门槛。在 <code>plans</code> 定义建造、训练和出征计划。</p>
+<p><code>rules</code> 中每项用 <code>when</code> 指定条件，用 <code>then</code> 选择计划。没有命中时采用 <code>default</code>。</p>
+<a id="sdk" href="data:application/json;base64,SDK_BASE64" download="strategy.json">下载 JSON 策略示例</a>
+<div id="catalog"></div></details></aside>
+<dialog id="copyHelp" class="panel" aria-labelledby="copyTitle">
+<h2 id="copyTitle">请手动复制提示词</h2><p>浏览器未允许自动复制。请复制下方已选中的文字，粘贴到 AI 对话中。</p>
+<textarea id="promptText" aria-label="AI 提示词" readonly></textarea>
+<button id="closeCopyHelp" type="button">关闭</button>
+</dialog>
+<script>/*BUNDLE*/</script>
+</html>

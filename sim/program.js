@@ -5,7 +5,7 @@ export {program}
 
 export function validateProgram(strategies,world,team,input){
   try{
-    const candidate=program(input)
+    const candidate=program(input,world.v4)
     const actions=team?selectPlan(candidate,team,world.tick):undefined
     return {candidate,actions}
   }catch(error){

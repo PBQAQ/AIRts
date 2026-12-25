@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import {CampLife,residentsFor} from '../client/camps.js'
+import {CampLife,residentsFor} from '../legacy/client/camps.js'
 import {occupied,size,tile} from '../atlas.js'
 import {columns} from '../land.js'
-import {Scene} from '../client/scene.js'
+import {Scene} from '../legacy/client/scene.js'
 
 assert.deepEqual([0,10,30,60,120,240].map(residentsFor),[0,10,30,50,80,120])
 const buildings=['hq','farm','arsenal','house','lumber'].map((kind,index)=>({

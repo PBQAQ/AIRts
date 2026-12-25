@@ -1,5 +1,5 @@
 import {Vector3} from 'three'
-import {islands,islets,seaDashes} from '../land.js'
+import {islands,islets,seaDashes} from '../../land.js'
 
 function drawSouthSea(canvas){
   const context=canvas.getContext('2d')

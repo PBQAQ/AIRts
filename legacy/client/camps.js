@@ -1,5 +1,5 @@
-import {BLUEPRINT,generator,square} from '../common.js'
-import {centers,occupied,tile,walk} from '../atlas.js'
+import {BLUEPRINT,generator,square} from '../../common.js'
+import {centers,occupied,tile,walk} from '../../atlas.js'
 
 const roles=['seller','buyer','porter','farmer','buyer','smith','child','child','neighbor','neighbor','cart','seated']
 const fieldRoles=['farmer','porter','cart','neighbor','neighbor','farmer','porter','child','child']
